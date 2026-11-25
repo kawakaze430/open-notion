@@ -5,6 +5,7 @@ on:
         branches:
             - master
     pull_request:
+    workflow_dispatch:
     schedule:
         # Where master's coverage for these checks comes from. The merge queue's
         # trunk-merge/** run gates every commit before it lands, so the push lane does
@@ -50,7 +51,7 @@ jobs:
     # Job to decide if we should run python ci
     # See .github/actions/paths-filter/README.md for filter semantics
     changes:
-        # The standalone repository uses push coverage in place of the upstream merge queue.
+        # Standalone master pushes run these checks in place of the upstream merge queue.
         if: >-
             github.repository == 'PostHog/posthog' ||
             (github.repository == 'kawakaze430/open-notion' && github.event_name == 'push') ||
@@ -63,8 +64,7 @@ jobs:
             python: ${{ steps.filter.outputs.python || 'true' }}
             complexity_files: ${{ steps.filter.outputs.complexity_files }}
             # Per-tool outputs gating the self-contained pytest steps in code-quality.
-            # Each defaults to true, so master push and the hourly cron — where the filter
-            # is skipped — still run every suite.
+            # Each defaults to true, so pushes, schedules and manual runs cover every suite.
             hogli: ${{ steps.filter.outputs.hogli || 'true' }}
             owners: ${{ steps.filter.outputs.owners || 'true' }}
             query_perf: ${{ steps.filter.outputs.query_perf || 'true' }}
@@ -74,9 +74,9 @@ jobs:
             schema_python: ${{ steps.filter.outputs.schema_python || 'true' }}
             warehouse_sources: ${{ steps.filter.outputs.warehouse_sources || 'true' }}
         steps:
-            # For pull requests it's not necessary to checkout the code, but we
-            # also want this to run on master so we need to checkout
+            # The PR files come from the API, but the local filter action needs a checkout.
             - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+              if: github.event_name == 'pull_request'
               with:
                   sparse-checkout: .github/actions/paths-filter
                   sparse-checkout-cone-mode: false
@@ -94,11 +94,8 @@ jobs:
                   # request, so one wiring covers every shape the comparison needs to see.
                   PATHS_FILTER_SHADOW_POSTHOG_TOKEN: ${{ secrets.POSTHOG_DEVEX_PROJECT_API_TOKEN }}
                   PATHS_FILTER_REUSE_POSTHOG_TOKEN: ${{ secrets.POSTHOG_DEVEX_PROJECT_API_TOKEN }}
-              # Skipped on master push and on the hourly schedule: every output then
-              # defaults to true. See "The hourly master lane" in
-              # .agents/skills/authoring-ci-workflows/SKILL.md for why a cron cannot
-              # diff, and what breaks if this guard is dropped.
-              if: github.event_name != 'push' && github.event_name != 'schedule'
+              # Pushes, schedules and manual runs use the full set of checks.
+              if: github.event_name == 'pull_request'
               with:
                   token: ${{ steps.app-token.outputs.token || github.token }}
                   list-files: 'escape'

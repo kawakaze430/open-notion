@@ -1,6 +1,7 @@
 name: Node.js CI
 on:
     pull_request:
+    workflow_dispatch:
     push:
         branches:
             - master
@@ -82,7 +83,7 @@ jobs:
             # full history here measured 75s (median of 12 runs) of an 80s job, and every job in
             # this workflow waits on it.
             - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-              if: github.event_name != 'push' && github.event_name != 'schedule'
+              if: github.event_name == 'pull_request'
               with:
                   clean: false
                   filter: blob:none
@@ -97,11 +98,8 @@ jobs:
                   private-key: ${{ secrets.GH_APP_POSTHOG_PATHS_FILTER_PRIVATE_KEY }}
             - uses: ./.github/actions/paths-filter
               id: filter
-              # Skipped on master push and on the hourly schedule: the decision step below
-              # treats both as "run everything". See "The hourly master lane" in
-              # .agents/skills/authoring-ci-workflows/SKILL.md for why a cron cannot
-              # diff, and what breaks if this guard is dropped.
-              if: github.event_name != 'push' && github.event_name != 'schedule'
+              # Pushes, schedules and manual runs use the full set of checks.
+              if: github.event_name == 'pull_request'
               env:
                   PATHS_FILTER_REUSE_POSTHOG_TOKEN: ${{ secrets.POSTHOG_DEVEX_PROJECT_API_TOKEN }}
               with:
@@ -220,7 +218,7 @@ jobs:
             # complete change set, so this checkout needs no history.
             # The cone is a superset of the tree ci-rust.yml's affected job gives the same binary.
             - name: Check out the Rust tree for affected-crate detection
-              if: github.event_name != 'push' && github.event_name != 'schedule' && steps.filter.outputs.rust == 'true' && steps.filter.outputs.nodejs != 'true'
+              if: github.event_name == 'pull_request' && steps.filter.outputs.rust == 'true' && steps.filter.outputs.nodejs != 'true'
               uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
               with:
                   clean: false
@@ -234,7 +232,7 @@ jobs:
 
             - name: Resolve the Rust changed files
               id: rust-changed-files
-              if: github.event_name != 'push' && github.event_name != 'schedule' && steps.filter.outputs.rust == 'true' && steps.filter.outputs.nodejs != 'true'
+              if: github.event_name == 'pull_request' && steps.filter.outputs.rust == 'true' && steps.filter.outputs.nodejs != 'true'
               continue-on-error: true
               env:
                   GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
@@ -250,7 +248,7 @@ jobs:
             - name: Install rust for affected-crate detection
               # Not needed on schedule either: the decision step below already returns
               # nodejs=true there without consulting the affected-crate set.
-              if: github.event_name != 'push' && github.event_name != 'schedule' && steps.filter.outputs.rust == 'true' && steps.filter.outputs.nodejs != 'true'
+              if: github.event_name == 'pull_request' && steps.filter.outputs.rust == 'true' && steps.filter.outputs.nodejs != 'true'
               uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9
               with:
                   toolchain: 1.91.1
@@ -259,7 +257,7 @@ jobs:
               id: rust-affected
               # Not needed on schedule either: the decision step below already returns
               # nodejs=true there without consulting the affected-crate set.
-              if: github.event_name != 'push' && github.event_name != 'schedule' && steps.filter.outputs.rust == 'true' && steps.filter.outputs.nodejs != 'true'
+              if: github.event_name == 'pull_request' && steps.filter.outputs.rust == 'true' && steps.filter.outputs.nodejs != 'true'
               uses: ./.github/actions/rust-compute-affected
               with:
                   event-name: ${{ github.event_name }}
@@ -280,10 +278,8 @@ jobs:
                   # The Kafka parity e2e spawns identity, the publisher and the parity monitor through the harness.
                   RUST_PERSONHOG_E2E_CRATES: '["personhog-identity", "personhog-test-harness", "personhog-parity-monitor"]'
               run: |
-                  # `schedule` alongside `push`: the paths filter is skipped on both, so
-                  # NODEJS_CHANGED is empty there. Without this the hourly run would decide
-                  # nodejs=false and report green having run no tests at all.
-                  if [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event_name }}" = "schedule" ]; then
+                  # Without a pull request diff, run the full Node.js checks.
+                  if [ "${{ github.event_name }}" != "pull_request" ]; then
                     echo "nodejs=true" >> "$GITHUB_OUTPUT"
                     exit 0
                   fi
@@ -340,7 +336,7 @@ jobs:
                       exit 0
                   }
 
-                  # Master push and the cron skip the paths filter, so every output is empty.
+                  # Pushes, schedules and manual runs skip the paths filter and run the full suite.
                   [ "${{ github.event_name }}" = "pull_request" ] || full not_a_pull_request
                   # Trunk's merge-queue branches raise a pull_request event like any other, so
                   # they need excluding by name. That run is the gate for master and must never
@@ -374,7 +370,10 @@ jobs:
 
     lint:
         # The merge queue already checks formatting, lint and boundaries before each commit lands.
-        if: needs.changes.outputs.nodejs == 'true' && (github.event_name == 'pull_request' || (github.repository == 'kawakaze430/open-notion' && github.event_name == 'push'))
+        if: >-
+            needs.changes.outputs.nodejs == 'true' &&
+            (github.event_name == 'pull_request' ||
+             (github.repository == 'kawakaze430/open-notion' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')))
         name: Node.js Code quality (${{ github.repository == 'kawakaze430/open-notion' && 'ubuntu-24.04' || 'depot-ubuntu-24.04' }})
         needs: changes
         runs-on: ${{ github.repository == 'kawakaze430/open-notion' && 'ubuntu-24.04' || 'depot-ubuntu-24.04' }}
@@ -821,8 +820,8 @@ jobs:
                   docker compose -f docker-compose.dev.yml exec clickhouse cat /var/log/clickhouse-server/clickhouse-server.err.log
 
     rust_ingestion_e2e:
-        # Not on master push — master coverage comes from the hourly run (see `schedule`).
-        if: (needs.changes.outputs.nodejs == 'true' || needs.changes.outputs.personhog_e2e == 'true') && github.event_name != 'push'
+        # This integration suite runs on pull requests and in the upstream hourly lane.
+        if: (needs.changes.outputs.nodejs == 'true' || needs.changes.outputs.personhog_e2e == 'true') && (github.event_name == 'pull_request' || github.event_name == 'schedule')
         name: Rust ingestion consumer Node API e2e (${{ github.repository == 'kawakaze430/open-notion' && 'ubuntu-24.04' || 'depot-ubuntu-24.04-4' }})
         needs: changes
         runs-on: ${{ github.repository == 'kawakaze430/open-notion' && 'ubuntu-24.04' || 'depot-ubuntu-24.04-4' }}

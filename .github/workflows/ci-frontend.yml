@@ -17,6 +17,7 @@ on:
     push:
         branches:
             - master
+    workflow_dispatch:
     schedule:
         # Where master's jest coverage and its Trunk flaky-test baseline come from.
         # The merge queue's trunk-merge/** run gates every commit before it lands, so
@@ -158,11 +159,8 @@ jobs:
                   private-key: ${{ secrets.GH_APP_POSTHOG_PATHS_FILTER_PRIVATE_KEY }}
             - uses: ./.github/actions/paths-filter
               id: filter
-              # Skipped on master push and on the hourly schedule: every output then
-              # defaults to true. See "The hourly master lane" in
-              # .agents/skills/authoring-ci-workflows/SKILL.md for why a cron cannot
-              # diff, and what breaks if this guard is dropped.
-              if: github.event_name != 'push' && github.event_name != 'schedule'
+              # Pushes, manual runs, and schedules have no PR diff and use the full suite.
+              if: github.event_name == 'pull_request'
               env:
                   PATHS_FILTER_REUSE_POSTHOG_TOKEN: ${{ github.repository == 'PostHog/posthog' && secrets.POSTHOG_DEVEX_PROJECT_API_TOKEN || '' }}
               with:
@@ -354,11 +352,11 @@ jobs:
             # above is inline YAML — paths-filter takes one or the other. The exclude-only
             # filter is true only when some changed file lives OUTSIDE every excluded dir.
             - name: Derive Node-only product workspace exclusions
-              if: github.event_name != 'push' && github.event_name != 'schedule'
+              if: github.event_name == 'pull_request'
               run: bin/frontend-exclude-filter > "$RUNNER_TEMP/frontend-exclude.yml"
             - uses: ./.github/actions/paths-filter
               id: exclude
-              if: github.event_name != 'push' && github.event_name != 'schedule'
+              if: github.event_name == 'pull_request'
               with:
                   token: ${{ steps.app-token.outputs.token || github.token }}
                   filters: ${{ runner.temp }}/frontend-exclude.yml

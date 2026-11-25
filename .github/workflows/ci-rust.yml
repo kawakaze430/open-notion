@@ -2,7 +2,7 @@ name: Rust CI
 on:
     workflow_dispatch:
     push:
-        branches: [master, main]
+        branches: [master]
     schedule:
         # Where master's coverage for the Rust checks comes from. The merge queue's
         # trunk-merge/** run gates every commit before it lands, so the push lane does
