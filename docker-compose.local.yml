@@ -1,0 +1,36 @@
+services:
+    web: &local-app
+        image: open-notion-app:local
+        pull_policy: never
+
+    worker: *local-app
+
+    migrate: *local-app
+
+    temporal-django-worker: *local-app
+
+    plugins:
+        image: open-notion-node:local
+        pull_policy: never
+
+    capture: &local-capture
+        image: open-notion-capture:local
+        pull_policy: never
+
+    capture-ai: *local-capture
+
+    replay-capture: *local-capture
+
+    property-defs-rs: &local-property-defs
+        image: open-notion-property-defs:local
+        pull_policy: never
+
+    property-defs-ai: *local-property-defs
+
+    feature-flags:
+        image: open-notion-feature-flags:local
+        pull_policy: never
+
+    hypercache-server:
+        image: open-notion-hypercache-server:local
+        pull_policy: never
