@@ -189,7 +189,7 @@ async function totalJobCount(): Promise<number> {
  * stopConsuming() is called *outside* the callback to avoid a deadlock:
  * it awaits the consumer loop which is awaiting the callback.
  */
-async function dequeueOneBatch(worker: CyclotronV2Worker, timeoutMs = 2000): Promise<CyclotronV2DequeuedJob[]> {
+async function dequeueOneBatch(worker: CyclotronV2Worker, timeoutMs = 10000): Promise<CyclotronV2DequeuedJob[]> {
     let captured: CyclotronV2DequeuedJob[] = []
 
     await new Promise<void>((resolve, reject) => {

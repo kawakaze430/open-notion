@@ -1,7 +1,7 @@
 #
 # This workflow runs CI E2E tests with Playwright.
 #
-# It relies on the posthog-node image built by 'ci-nodejs-container.yml'.
+# Upstream uses the image published by ci-nodejs-container.yml. Forks build from their checkout.
 #
 name: E2E CI Playwright
 on:
@@ -1036,6 +1036,14 @@ jobs:
                     echo "posthog-node image not found for ${TAG}, using master"
                     echo "POSTHOG_NODE_TAG=master" >> "$GITHUB_ENV"
                   fi
+
+            - name: Build Node.js container from the fork checkout
+              if: github.repository != 'PostHog/posthog'
+              run: |
+                  # The upstream master image can require migrations that the fork does not have.
+                  image="open-notion-node:ci"
+                  docker buildx build --load --tag "$image" --build-arg "COMMIT_HASH=$(git rev-parse HEAD)" -f Dockerfile.node .
+                  echo "POSTHOG_NODE_IMAGE=$image" >> "$GITHUB_ENV"
 
             - name: Start PostHog web, Celery worker, Temporal worker & ingestion
               run: |

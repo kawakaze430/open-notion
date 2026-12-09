@@ -101,7 +101,7 @@ jobs:
     check-skills:
         name: Check agent skills
         runs-on: ubuntu-24.04
-        timeout-minutes: 30
+        timeout-minutes: ${{ github.repository == 'PostHog/posthog' && 30 || 75 }}
         needs: changes
         if: needs.changes.outputs.skills == 'true'
         permissions:

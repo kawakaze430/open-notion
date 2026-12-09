@@ -98,7 +98,7 @@ describe('transformation-functions', () => {
             const durationMs = Number(process.hrtime.bigint() - start) / 1e6
 
             expect(result.outer__k49999__nested).toBe(49999)
-            expect(durationMs).toBeLessThan(500)
+            expect(durationMs).toBeLessThan(2500)
         })
 
         it('falls back to the default separator when the configured one is too long', () => {

@@ -354,12 +354,12 @@ jobs:
 
             - name: Compute schema cache key
               id: schema-key
-              if: github.event_name == 'pull_request' || github.event_name == 'schedule'
+              if: github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.repository == 'kawakaze430/open-notion' && github.event_name == 'push')
               env:
                   EVENT_NAME: ${{ github.event_name }}
                   BASE_REF: ${{ github.event.pull_request.base.ref }}
               run: |
-                  if [ "$EVENT_NAME" = schedule ]; then
+                  if [ "$EVENT_NAME" != pull_request ]; then
                       MERGE_BASE=$(git rev-parse HEAD)
                   else
                       # HEAD is the synthetic merge commit; HEAD^2 is the PR branch tip.
@@ -401,7 +401,7 @@ jobs:
                       | grep -vE '/(clickhouse|async_migrations)/migrations/' \
                       | LC_ALL=C sort) || true
                   PG_IMAGE=$(git show "${MERGE_BASE}:docker-compose.base.yml" 2>/dev/null \
-                      | grep -m1 -E '^[[:space:]]*image:[[:space:]]*postgres:' | tr -d '[:space:]')
+                      | awk '/^[[:space:]]*image:[[:space:]]*postgres:/ && !found { gsub(/[[:space:]]/, ""); print; found = 1 }')
                   if [ -z "$MIG_FILES" ]; then
                       echo "migrations_key=" >> $GITHUB_OUTPUT
                       echo "::notice::no migration files matched — restore will fall back to the SHA schema key"
@@ -531,7 +531,7 @@ jobs:
     dagster:
         name: Dagster tests (${{ matrix.group }}/${{ matrix.concurrency }})
         needs: [changes, select-tests]
-        timeout-minutes: 40
+        timeout-minutes: ${{ github.repository == 'PostHog/posthog' && 40 || 90 }}
         strategy:
             fail-fast: false
             matrix:
@@ -642,7 +642,7 @@ jobs:
                       psql -U posthog -c "CREATE DATABASE test_dagster;"
 
             - name: Restore schema cache from master
-              if: ${{ (github.event_name == 'pull_request' || github.event_name == 'schedule') && needs.changes.outputs.schema_cache_key != '' }}
+              if: ${{ (github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.repository == 'kawakaze430/open-notion' && github.event_name == 'push')) && needs.changes.outputs.schema_cache_key != '' }}
               timeout-minutes: 4
               continue-on-error: true
               uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
@@ -664,7 +664,7 @@ jobs:
               # Treat cache problems as misses; the migrate step below rebuilds the DB
               # whenever this one reports restored=false.
               id: prime-schema
-              if: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' }}
+              if: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.repository == 'kawakaze430/open-notion' && github.event_name == 'push') }}
               run: |
                   echo "restored=false" >> "$GITHUB_OUTPUT"
                   if [ ! -f schema.sql.gz ]; then
@@ -680,8 +680,8 @@ jobs:
                   fi
 
             - name: Migrate test_posthog from scratch
-              # Any run without a restored schema cache (master pushes, PR cache misses)
-              # replays the full migration chain here, in a process that exits before
+              # A run without a restored schema cache replays the full migration chain
+              # here, in a process that exits before
               # tests: the executor's memory high-water stays resident in whichever
               # process runs it, and pytest must not carry it through the test phase.
               # pytest --reuse-db adopts the DB like the PR prime above; any failure
@@ -699,6 +699,24 @@ jobs:
                       echo "::warning::Out-of-process migrate failed; pytest --reuse-db will run the full migrate itself"
                       admin_psql -c "DROP DATABASE IF EXISTS test_posthog;" || true
                   fi
+
+            - name: Dump migrated schema for the fork cache
+              id: dump-fork-schema
+              if: github.repository == 'kawakaze430/open-notion' && github.event_name == 'push' && github.ref == 'refs/heads/master' && matrix.group == 3 && steps.prime-schema.outputs.restored != 'true' && needs.changes.outputs.schema_migrations_key != ''
+              continue-on-error: true
+              run: |
+                  set -o pipefail
+                  dump_db() { docker compose -f docker-compose.dev.yml exec -T db pg_dump -U posthog "$@" test_posthog; }
+                  (dump_db --schema-only --clean --if-exists && dump_db --data-only --table=django_migrations) | gzip > schema.sql.gz
+                  gzip -t schema.sql.gz
+
+            - name: Save the fork schema cache
+              if: github.repository == 'kawakaze430/open-notion' && github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.dump-fork-schema.outcome == 'success'
+              continue-on-error: true
+              uses: actions/cache/save@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+              with:
+                  path: schema.sql.gz
+                  key: ${{ needs.changes.outputs.schema_migrations_key }}
 
             - name: Run persons migrations
               run: |

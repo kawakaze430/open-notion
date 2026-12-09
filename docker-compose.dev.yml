@@ -13,6 +13,8 @@
 #   older services; do not add new entries there.
 #
 
+x-node-image: &node-image ${POSTHOG_NODE_IMAGE:-ghcr.io/posthog/posthog-node:${POSTHOG_NODE_TAG:-master}}
+
 services:
     proxy:
         extends:
@@ -202,7 +204,7 @@ services:
         extends:
             file: docker-compose.base.yml
             service: plugins
-        image: ghcr.io/posthog/posthog-node:${POSTHOG_NODE_TAG:-master}
+        image: *node-image
         ports:
             - '6738:6738'
         environment:
@@ -251,7 +253,7 @@ services:
         extends:
             file: docker-compose.base.yml
             service: ingestion-general
-        image: ghcr.io/posthog/posthog-node:${POSTHOG_NODE_TAG:-master}
+        image: *node-image
         ports:
             - '6739:6738'
         environment:
@@ -287,7 +289,7 @@ services:
         extends:
             file: docker-compose.base.yml
             service: ingestion-sessionreplay
-        image: ghcr.io/posthog/posthog-node:${POSTHOG_NODE_TAG:-master}
+        image: *node-image
         ports:
             - '6740:6738'
         environment:
@@ -313,7 +315,7 @@ services:
         extends:
             file: docker-compose.base.yml
             service: recording-api
-        image: ghcr.io/posthog/posthog-node:${POSTHOG_NODE_TAG:-master}
+        image: *node-image
         ports:
             - '6741:6738'
         environment:
@@ -345,7 +347,7 @@ services:
         extends:
             file: docker-compose.base.yml
             service: ingestion-error-tracking
-        image: ghcr.io/posthog/posthog-node:${POSTHOG_NODE_TAG:-master}
+        image: *node-image
         ports:
             - '6742:6738'
         environment:
@@ -374,7 +376,7 @@ services:
         extends:
             file: docker-compose.base.yml
             service: ingestion-logs
-        image: ghcr.io/posthog/posthog-node:${POSTHOG_NODE_TAG:-master}
+        image: *node-image
         ports:
             - '6743:6738'
         environment:
@@ -399,7 +401,7 @@ services:
         extends:
             file: docker-compose.base.yml
             service: ingestion-traces
-        image: ghcr.io/posthog/posthog-node:${POSTHOG_NODE_TAG:-master}
+        image: *node-image
         ports:
             - '6744:6738'
         environment:

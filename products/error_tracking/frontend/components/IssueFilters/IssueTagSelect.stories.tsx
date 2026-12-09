@@ -1,7 +1,8 @@
 import { Meta, StoryObj } from '@storybook/react'
+import { waitFor } from '@testing-library/dom'
 import { useState } from 'react'
 
-import { userEvent } from 'storybook/test'
+import { expect, screen, userEvent } from 'storybook/test'
 
 import type { ErrorTrackingIssueTagDefinitionApi } from '../../generated/api.schemas'
 import type { IssueTagState, IssueTagsFilter } from '../IssueQueryOptions/issueQueryOptionsLogic'
@@ -71,10 +72,18 @@ const meta: Meta<typeof TagSelectStory> = {
         layout: 'padded',
         testOptions: { waitForSelector: '[data-attr="error-tracking-issue-tag-filter-manage-rules"]' },
     },
-    play: async ({ canvasElement }) => {
-        await userEvent.click(
-            canvasElement.querySelector('[data-attr="error-tracking-issue-tag-filter"]') as HTMLElement
-        )
+    play: async ({ canvas }) => {
+        const trigger = await canvas.findByRole('button', { name: /^Tag filter:/ })
+        await userEvent.click(trigger)
+        try {
+            await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'true'))
+        } catch (error) {
+            if (trigger.getAttribute('aria-expanded') !== 'false') {
+                throw error
+            }
+            await userEvent.click(trigger)
+        }
+        await waitFor(() => expect(screen.getByText('Manage tag rules')).toBeVisible(), { timeout: 10_000 })
     },
 }
 export default meta
