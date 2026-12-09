@@ -5,6 +5,55 @@ on:
     push:
         branches:
             - master
+        paths:
+            - 'nodejs/**'
+            - 'common/**'
+            - 'vendor/uWebSockets.js/**'
+            - 'pnpm-lock.yaml'
+            - 'package.json'
+            - 'Dockerfile.node'
+            - 'rust/**'
+            - 'proto/**'
+            - 'vendor/axum-test-helper/**'
+            - 'packages/personhog-proto/**'
+            - 'posthog/clickhouse/**'
+            - 'posthog/**/migrations/**'
+            - 'ee/migrations/**'
+            - 'products/*/backend/migrations/**'
+            - 'products/db_routing.yaml'
+            - 'products/cdp/backend/filter_globals.json'
+            - 'products/messaging/backend/tests/fixtures/**'
+            - '**/crosslang/**'
+            - 'tools/deploy-requirements/examples/**'
+            - 'posthog/plugins/**'
+            - 'posthog/management/commands/setup_test_environment.py'
+            - 'pyproject.toml'
+            - 'uv.lock'
+            - 'pytest.ini'
+            - 'manage.py'
+            - 'tools/hogli/**'
+            - 'tools/hogli-commands/**'
+            - 'hogli.yaml'
+            - 'pnpm-workspace.yaml'
+            - 'patches/**'
+            - 'tsconfig*.json'
+            - 'turbo.json'
+            - '.nvmrc'
+            - 'bin/turbo'
+            - 'bin/report-jest-timings'
+            - '.github/actions/setup-sqlx-cli/**'
+            - '.github/actions/pnpm-install/**'
+            - '.github/actions/report-jest-timings/**'
+            - '.github/scripts/jest-retries.cjs'
+            - '.github/scripts/report_test_timings.py'
+            - '.github/scripts/master_schema_cache.py'
+            - '.github/rust-images.yml'
+            - 'docker/**'
+            - 'docker-compose*.yml'
+            - 'bin/ci-wait-for-docker'
+            - 'bin/wait-for-docker'
+            - '.github/actions/setup-uv/**'
+            - '.github/workflows/ci-nodejs.yml'
     schedule:
         # Where master's coverage for the Node.js checks comes from. The merge queue's
         # trunk-merge/** run gates every commit before it lands, so the push lane does
@@ -27,10 +76,9 @@ concurrency:
     # The hourly lane gets its own group, so it queues behind itself rather than
     # behind master pushes. Sharing the ref group would let a slow hourly run hold
     # the group while pushes pile up pending, and GitHub keeps only the newest
-    # pending run per group — so the older push, and its per-commit checks, would
-    # be dropped.
-    group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'scheduled' || github.head_ref || github.ref }}
-    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    # pending run per group. Fork pushes intentionally keep only the newest run.
+    group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.event_name == 'schedule' && 'scheduled' || github.head_ref || github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.repository != 'PostHog/posthog') }}
 
 jobs:
     # Learning mode: nothing reads these outputs, so a recommendation cannot change what runs.

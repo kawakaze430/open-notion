@@ -19,14 +19,43 @@ on:
     push:
         branches:
             - master
+        paths:
+            - 'frontend/**'
+            - 'products/*/frontend/**'
+            - 'common/storybook/**'
+            - 'package.json'
+            - 'pnpm-lock.yaml'
+            - 'products/**/*.ts'
+            - 'products/**/*.tsx'
+            - 'products/*/package.json'
+            - 'common/esbuilder/**'
+            - 'common/mosaic/**'
+            - 'common/tailwind/**'
+            - 'packages/**'
+            - 'ee/frontend/**'
+            - 'services/mcp/src/ui-apps/**'
+            - 'posthog/templates/replay_player_frame/**'
+            - '.storybook/**'
+            - 'playwright.config.ts'
+            - 'pnpm-workspace.yaml'
+            - 'patches/**'
+            - 'tsconfig*.json'
+            - 'turbo.json'
+            - '.nvmrc'
+            - 'bin/turbo'
+            - 'bin/frontend-exclude-filter'
+            - '.github/actions/pnpm-install/**'
+            - '.github/actions/paths-filter/**'
+            - '.github/workflows/ci-storybook.yml'
+    workflow_dispatch:
     schedule:
         # Nightly webkit and firefox run against master. It runs before the 04:00 UTC timing
         # refresh in ci-storybook-update-test-timing.yml, which reads its JUnit artifacts.
         - cron: '27 2 * * *'
 
 concurrency:
-    group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'schedule:nightly' || github.head_ref || github.ref }}
-    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.event_name == 'schedule' && 'schedule:nightly' || github.head_ref || github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.repository != 'PostHog/posthog') }}
 
 permissions:
     contents: read
@@ -115,6 +144,7 @@ jobs:
                 ${{
                     github.event_name == 'push'
                     || github.event_name == 'schedule'
+                    || github.event_name == 'workflow_dispatch'
                     || (steps.filter.outputs.frontend == 'true'
                         && steps.exclude.outputs.outside_node_product_workspaces == 'true'
                         && fromJSON(steps.filter.outputs.frontend_count || '0')

@@ -4,7 +4,40 @@ on:
     push:
         branches:
             - master
+        paths:
+            - 'dags/**'
+            - 'posthog/**'
+            - 'ee/**'
+            - 'products/**/backend/**'
+            - 'products/**/dags/**'
+            - 'pyproject.toml'
+            - 'uv.lock'
+            - 'common/**'
+            - 'packages/personhog-proto/**'
+            - 'products/*/product.yaml'
+            - 'products/db_routing.yaml'
+            - 'vendor/**'
+            - 'rust/persons_migrations/**'
+            - 'manage.py'
+            - 'conftest.py'
+            - 'pytest.ini'
+            - 'tools/dagster_test_selection.py'
+            - 'tools/test_dagster_test_selection.py'
+            - 'tools/hogli/**'
+            - 'tools/hogli-commands/**'
+            - 'hogli.yaml'
+            - '.github/clickhouse-versions.json'
+            - '.github/scripts/check-dagster-paths.py'
+            - '.github/scripts/master_schema_cache.py'
+            - '.github/actions/setup-sqlx-cli/**'
+            - 'docker/**'
+            - 'docker-compose*.yml'
+            - 'bin/ci-wait-for-docker'
+            - 'bin/wait-for-docker'
+            - '.github/actions/setup-uv/**'
+            - '.github/workflows/ci-dagster.yml'
     pull_request:
+    workflow_dispatch:
     schedule:
         # Where master's coverage for the dagster suite comes from. The merge queue's
         # trunk-merge/** run gates every commit before it lands, so the push lane does
@@ -16,10 +49,9 @@ concurrency:
     # The hourly lane gets its own group, so it queues behind itself rather than
     # behind master pushes. Sharing the ref group would let a slow hourly run hold
     # the group while pushes pile up pending, and GitHub keeps only the newest
-    # pending run per group — so the older push, and its per-commit checks, would
-    # be dropped.
-    group: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'scheduled' || github.head_ref || github.ref }}
-    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    # pending run per group. Fork pushes intentionally keep only the newest run.
+    group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.event_name == 'schedule' && 'scheduled' || github.head_ref || github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.repository != 'PostHog/posthog') }}
 
 permissions:
     contents: read
@@ -154,11 +186,11 @@ jobs:
                   private-key: ${{ secrets.GH_APP_POSTHOG_PATHS_FILTER_PRIVATE_KEY }}
             - uses: ./.github/actions/paths-filter
               id: filter
-              # Skipped on master push and on the hourly schedule: every output then
+              # On push, schedule and manual runs, every filter output
               # defaults to true. See "The hourly master lane" in
               # .agents/skills/authoring-ci-workflows/SKILL.md for why a cron cannot
               # diff, and what breaks if this guard is dropped.
-              if: github.event_name != 'push' && github.event_name != 'schedule'
+              if: github.event_name == 'pull_request'
               with:
                   token: ${{ steps.app-token.outputs.token || github.token }}
                   filters: |
@@ -312,7 +344,7 @@ jobs:
               id: read-versions
               # `schedule` has to be listed explicitly for the same reason as build-matrix
               # below, which consumes this step's oldest_supported output.
-              if: github.event_name == 'schedule' || (github.repository == 'kawakaze430/open-notion' && github.event_name == 'push') || steps.filter.outputs.dagster == 'true'
+              if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.repository == 'kawakaze430/open-notion' && github.event_name == 'push') || steps.filter.outputs.dagster == 'true'
               run: |
                   oldest_supported=$(jq -r '.oldest_supported' .github/clickhouse-versions.json)
                   if [ -z "$oldest_supported" ] || [ "$oldest_supported" = "null" ]; then
@@ -324,7 +356,7 @@ jobs:
             - name: Build sharded test matrix
               id: build-matrix
               # Unfiltered test runs need an explicit condition to build the full matrix.
-              if: github.event_name == 'schedule' || (github.repository == 'kawakaze430/open-notion' && github.event_name == 'push') || steps.filter.outputs.dagster == 'true'
+              if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.repository == 'kawakaze430/open-notion' && github.event_name == 'push') || steps.filter.outputs.dagster == 'true'
               env:
                   OLDEST_SUPPORTED: ${{ steps.read-versions.outputs.oldest_supported }}
               run: |

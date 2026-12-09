@@ -9,10 +9,38 @@ on:
     push:
         branches:
             - master
+        paths:
+            - '.agents/**'
+            - 'posthog/**'
+            - 'products/**/backend/**'
+            - 'products/**/skills/**'
+            - 'pyproject.toml'
+            - 'uv.lock'
+            - '.claude/**'
+            - 'ee/**'
+            - 'common/**'
+            - 'products/*/product.yaml'
+            - 'products/db_routing.yaml'
+            - 'products/posthog_ai/scripts/**'
+            - 'services/mcp/schema/**'
+            - 'vendor/**'
+            - 'rust/persons_migrations/**'
+            - 'manage.py'
+            - 'tools/hogli/**'
+            - 'tools/hogli-commands/**'
+            - 'hogli.yaml'
+            - 'docker/**'
+            - 'docker-compose*.yml'
+            - 'bin/ci-wait-for-docker'
+            - 'bin/wait-for-docker'
+            - '.github/actions/setup-uv/**'
+            - '.github/actions/setup-sqlx-cli/**'
+            - '.github/workflows/ci-agent-skills.yml'
+    workflow_dispatch:
 
 concurrency:
-    group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.head_ref || github.ref }}
-    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.repository == 'PostHog/posthog' && github.event_name == 'push' && github.sha || github.head_ref || github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.repository != 'PostHog/posthog') }}
 
 jobs:
     changes:
@@ -39,7 +67,7 @@ jobs:
                   private-key: ${{ secrets.GH_APP_POSTHOG_PATHS_FILTER_PRIVATE_KEY }}
             - uses: ./.github/actions/paths-filter
               id: filter
-              if: github.event_name != 'push'
+              if: github.event_name == 'pull_request'
               with:
                   token: ${{ steps.app-token.outputs.token || github.token }}
                   filters: |
@@ -134,13 +162,13 @@ jobs:
               # migrate, so an absent or wrong key is never a correctness risk.
               env:
                   BASE_REF: ${{ github.event.pull_request.base.ref }}
-                  IS_PUSH: ${{ github.event_name == 'push' }}
+                  EVENT_NAME: ${{ github.event_name }}
                   # Keep SCHEMA_CACHE_EPOCH in sync with .depot/workflows/ci-backend.yml
                   # so both workflows use the same schema cache keys.
                   SCHEMA_CACHE_EPOCH: v2
               run: |
-                  if [ "$IS_PUSH" = "true" ]; then
-                      # Pushed commit is checked out directly: no merge commit, no base ref.
+                  if [ "$EVENT_NAME" != pull_request ]; then
+                      # Push and manual runs check out the commit directly.
                       # The per-SHA key would point at this same push's cache (saved
                       # concurrently by ci-backend, so racy); rely on the stable
                       # migration-set key below.
@@ -171,7 +199,7 @@ jobs:
                   # keys miss. Gated on checkout age because a re-run of an old commit could
                   # restore a dump newer than its code, which forward-only migrate cannot repair.
                   HEAD_AGE_SECONDS=$(( $(date +%s) - $(git show -s --format=%ct HEAD) ))
-                  if [ "$HEAD_AGE_SECONDS" -lt 86400 ]; then
+                  if [ "$EVENT_NAME" != workflow_dispatch ] && [ "$HEAD_AGE_SECONDS" -lt 86400 ]; then
                       echo "prefix_key=posthog-schema-mig-${SCHEMA_CACHE_EPOCH}-" >> $GITHUB_OUTPUT
                   fi
                   # Match the inputs and hashing in .depot/workflows/ci-backend.yml to find its schema dump.

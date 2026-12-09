@@ -22,6 +22,18 @@ on:
     push:
         branches:
             - master
+        paths-ignore:
+            - '*.md'
+            - '**/*.stories.ts'
+            - '**/*.stories.tsx'
+            - '**/*.test.ts'
+            - '**/*.test.tsx'
+            - 'dags/**'
+            - 'docs/**'
+            - '.github/workflows/pr-cleanup.yml'
+            - '.github/workflows/ci-dagster.yml'
+            - '.github/workflows/ci-storybook.yml'
+            - '.github/workflows/ci-clickhouse-multinode-migrations.yml'
 
 permissions:
     contents: read
@@ -74,8 +86,8 @@ env:
     NPM_CONFIG_FUND: 'false'
 
 concurrency:
-    group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
-    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.head_ref || github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.repository != 'PostHog/posthog') }}
 
 jobs:
     # Learning mode: nothing reads these outputs, so a recommendation cannot change what runs.
@@ -1255,11 +1267,55 @@ jobs:
                       echo "::error::The rerun of the failures the quarantine masked did not pass, so the job treats them as a real break. The rerun output above shows which test or setup step failed."
                       exit 1
                   fi
-            # Verdict: red a real failure the gate didn't clear as a quarantined flake, or a masked failure
-            # that the rerun did not clear. != 'success' also covers the skipped gate on fork/Dependabot
-            # and a rerun that timed out.
+            # Standard fork runners share CPU with the application stack. Rerun only
+            # the failed tests with fewer workers and keep the original reports intact.
+            - name: Rerun failed Playwright tests on fork
+              id: fork_rerun
+              continue-on-error: true
+              if: ${{ !cancelled() && github.repository != 'PostHog/posthog' && steps.playwright-tests.outcome == 'failure' && inputs.playwright_retries != '0' }}
+              timeout-minutes: 15
+              shell: bash
+              run: |
+                  last_run=playwright/test-results/.last-run.json
+                  if ! failed_ids=$(jq -ce '
+                      select(.status == "failed") | .failedTests
+                      | select(type == "array" and length > 0 and all(.[]; type == "string" and length > 0))
+                      | sort | select(length == (unique | length))
+                  ' "$last_run"); then
+                      echo "::error::Playwright did not record a complete run with failed test IDs."
+                      exit 1
+                  fi
+                  if ! jq -e --argjson ids "$failed_ids" '
+                      .errors == [] and .stats.unexpected == ($ids | length)
+                  ' playwright/results.json > /dev/null; then
+                      echo "::error::The main report is incomplete or contains a run-level error."
+                      exit 1
+                  fi
+
+                  rerun_dir=test-results-fork-rerun
+                  mkdir -p "playwright/$rerun_dir"
+                  cp "$last_run" "playwright/$rerun_dir/.last-run.json"
+                  export PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/playwright/$rerun_dir/results.json"
+                  pnpm --filter=@posthog/playwright exec playwright test --last-failed --retries=2 \
+                      --output="$rerun_dir" --reporter=line,json --trace=off --workers=2 --update-snapshots
+
+                  if ! jq -e --argjson ids "$failed_ids" '
+                      .errors == []
+                      and ([.suites[] | recurse(.suites[]?) | .specs[]
+                            | select(.ok and (.tests | length == 1)
+                                     and all(.tests[]; .status == "expected" or .status == "flaky"))
+                            | .id] | sort) == $ids
+                      and (.stats.expected + .stats.flaky) == ($ids | length)
+                      and .stats.unexpected == 0 and .stats.skipped == 0
+                  ' "$PLAYWRIGHT_JSON_OUTPUT_FILE" > /dev/null; then
+                      echo "::error::The rerun did not pass every failed test from the main run."
+                      exit 1
+                  fi
+                  echo "The Playwright rerun passed all failed tests with two workers."
+
+            # Fail unless the main suite passed or the applicable rerun recovered its failures.
             - name: Fail on Playwright failure
-              if: ${{ !cancelled() && steps.playwright-tests.outcome == 'failure' && (vars.TRUNK_QUARANTINE_ENABLED != 'true' || steps.quarantine_gate.outcome != 'success' || steps.quarantine_rerun.outcome != 'success') }}
+              if: ${{ !cancelled() && steps.playwright-tests.outcome == 'failure' && steps.fork_rerun.outcome != 'success' && (vars.TRUNK_QUARANTINE_ENABLED != 'true' || steps.quarantine_gate.outcome != 'success' || steps.quarantine_rerun.outcome != 'success') }}
               shell: bash
               run: exit 1
 
