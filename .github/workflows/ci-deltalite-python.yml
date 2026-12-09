@@ -14,6 +14,7 @@ on:
     pull_request:
         paths:
             - rust/deltalite/**
+            - vendor/axum-test-helper/**
             - .github/scripts/*deltalite_selection.py
             - .github/workflows/ci-deltalite-python.yml
             - .github/actions/setup-uv/**
@@ -26,6 +27,7 @@ on:
             - master
         paths:
             - rust/deltalite/**
+            - vendor/axum-test-helper/**
             - .github/scripts/*deltalite_selection.py
             - .github/workflows/ci-deltalite-python.yml
             - .github/actions/setup-uv/**
@@ -49,6 +51,7 @@ jobs:
               with:
                   sparse-checkout: |
                       rust/
+                      vendor/axum-test-helper/
                       .github/actions/setup-uv
                       pyproject.toml
                       .github/scripts/*deltalite_selection.py

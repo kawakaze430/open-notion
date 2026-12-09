@@ -40,6 +40,8 @@ COPY turbo.json package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
 COPY ./bin/turbo ./bin/turbo
 COPY ./patches ./patches
 COPY ./rust ./rust
+COPY vendor/axum-test-helper/ vendor/axum-test-helper/
+COPY vendor/uWebSockets.js/ vendor/uWebSockets.js/
 COPY ./common/esbuilder/ ./common/esbuilder/
 COPY ./common/plugin_transpiler/ ./common/plugin_transpiler/
 COPY ./common/hogvm/typescript/ ./common/hogvm/typescript/

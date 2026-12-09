@@ -6,6 +6,7 @@ from pathlib import Path
 
 BUILD_INPUTS = (
     "rust/",
+    "vendor/axum-test-helper/",
     ".cargo/",
     ".github/actions/setup-uv/",
     ".github/workflows/ci-deltalite-python.yml",

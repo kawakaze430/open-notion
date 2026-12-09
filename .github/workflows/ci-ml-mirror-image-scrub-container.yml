@@ -50,6 +50,7 @@ jobs:
                         - 'rust/Cargo.toml'
                         - 'rust/Cargo.lock'
                         - 'rust/.cargo/config.toml'
+                        - 'vendor/axum-test-helper/**'
                         - 'Dockerfile.ml-mirror-image-scrub'
                         - '.github/workflows/ci-ml-mirror-image-scrub-container.yml'
 

@@ -47,6 +47,7 @@ def repo(tmp_path: Path) -> Path:
         ("pyproject.toml", PROJECT + '\n[build-system]\nrequires = ["example"]\n', True),
         ("rust/Cargo.lock", "changed", True),
         ("rust/deltalite/src/lib.rs", "changed", True),
+        ("vendor/axum-test-helper/Cargo.toml", "changed", True),
         (".cargo/config.toml", "changed", True),
         (".github/actions/setup-uv/action.yml", "changed", True),
         (".github/workflows/ci-deltalite-python.yml", "changed", True),
