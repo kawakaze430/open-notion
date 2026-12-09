@@ -60,7 +60,7 @@ function headroomBytes() {
     )
 }
 
-const plan = tsgoPlan(headroomBytes())
+const plan = tsgoPlan(headroomBytes(), { ci: process.env.CI === 'true' })
 if (plan.mode === 'refuse') {
     console.error(plan.message)
     process.exit(75)

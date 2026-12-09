@@ -71,6 +71,8 @@ services/agent-*/.next
 !uv.lock
 !vendor/
 !vendor/**
+!proto/
+!proto/**
 vendor/infi.clickhouse_orm/build/
 vendor/infi.clickhouse_orm/src/*.egg-info/
 vendor/whisper.cpp/bindings/javascript/package.json

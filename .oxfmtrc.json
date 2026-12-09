@@ -80,6 +80,7 @@
         }
     ],
     "ignorePatterns": [
+        "vendor/**",
         "products/desktop/**/*.ts",
         "products/desktop/**/*.tsx",
         "products/desktop/**/*.js",

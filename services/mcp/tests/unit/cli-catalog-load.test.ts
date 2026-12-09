@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 
 import { buildCliCatalog } from '@/cli/catalog/build'
 import { loadCatalog } from '@/cli/catalog/load'
@@ -7,14 +7,20 @@ import { createApiToolLibrary } from '@/cli/library'
 const TOOL = 'annotations-list'
 const HOOKED_TOOL = 'delete-feature-flag'
 
-function catalogWith(change: (entry: Record<string, any>) => void, name = TOOL): Record<string, any> {
-    const catalog = structuredClone(buildCliCatalog('test-build')) as Record<string, any>
-    const entry = catalog.tools.find((tool: { name: string }) => tool.name === name)
-    change(entry)
-    return catalog
-}
-
 describe('CLI catalog loading', () => {
+    let testCatalog: ReturnType<typeof buildCliCatalog>
+
+    beforeAll(() => {
+        testCatalog = buildCliCatalog('test-build')
+    }, 30_000)
+
+    function catalogWith(change: (entry: Record<string, any>) => void, name = TOOL): Record<string, any> {
+        const catalog = structuredClone(testCatalog) as Record<string, any>
+        const entry = catalog.tools.find((tool: { name: string }) => tool.name === name)
+        change(entry)
+        return catalog
+    }
+
     it.each([
         ['an unknown field', (entry: any) => (entry.retries = 3), 'unknown field retries'],
         [
@@ -133,7 +139,7 @@ describe('CLI catalog loading', () => {
         expect(fallback.catalog().dropped).toEqual([
             { name: TOOL, reason: 'unknown field response.redact', builtIn: true },
         ])
-    })
+    }, 30_000)
 
     it('runs the compiled-in tool when a kept entry has an input schema this build cannot read', () => {
         const compiled = createApiToolLibrary()

@@ -717,13 +717,12 @@ jobs:
               with:
                   ref: ${{ needs.preflight.outputs.pr_head_sha }}
                   sparse-checkout: |
+                      /.dockerignore
                       rust/
                       proto/
+                      vendor/axum-test-helper/
                       .github/rust-images.yml
                   sparse-checkout-cone-mode: false
-
-            - name: Copy proto files into rust build context
-              run: cp -r proto rust/proto
 
             # The image's schema requirements manifest lists the migrations of these databases.
             # Without them the canary would ship an empty manifest that the deploy requirements check passes.

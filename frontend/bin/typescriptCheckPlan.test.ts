@@ -13,4 +13,12 @@ describe('tsgoPlan', () => {
     ])('with %s', (_, headroom, expected) => {
         expect(tsgoPlan(headroom)).toEqual(expected)
     })
+
+    it('uses the constrained checker below 12 GiB in CI', () => {
+        expect(tsgoPlan(11.5 * GIB, { ci: true })).toEqual({
+            mode: 'constrained',
+            goMemLimit: '6GiB',
+            headroomGib: '11.5',
+        })
+    })
 })

@@ -1062,6 +1062,8 @@ jobs:
             # Run the largest check on its own so the schema generators leave it enough memory.
             - name: Run TypeScript check (tsc)
               run: pnpm --filter=@posthog/frontend typescript:check
+              env:
+                  NODE_OPTIONS: --max-old-space-size=10240
 
             - parallel:
                   - name: Check if schema.json and validators.js are up to date

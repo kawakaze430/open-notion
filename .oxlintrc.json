@@ -5,6 +5,7 @@
         "builtin": true
     },
     "ignorePatterns": [
+        "vendor/**",
         "products/desktop",
         "products/mobile",
         "packages/agent",

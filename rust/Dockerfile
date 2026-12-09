@@ -47,6 +47,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     sccache --show-stats
 
 COPY rust/ .
+COPY proto/ ./proto/
 RUN --mount=type=secret,id=SCCACHE_WEBDAV_ENDPOINT,required=false \
     --mount=type=secret,id=SCCACHE_WEBDAV_TOKEN,required=false \
     --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
