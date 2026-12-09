@@ -126,13 +126,13 @@ export function Exporter(props: ExportedData): JSX.Element {
     useEffect(() => {
         if (dashboard && (type === ExportType.Scene || type === ExportType.Embed)) {
             const baseTitle = dashboard.name || 'Dashboard'
-            document.title = whitelabel ? baseTitle : `${baseTitle} • PostHog`
+            document.title = whitelabel ? baseTitle : `${baseTitle} • Open Notion`
         } else if (insight && (type === ExportType.Scene || type === ExportType.Embed)) {
             const baseTitle = insight.name || insight.derived_name || 'Insight'
-            document.title = whitelabel ? baseTitle : `${baseTitle} • PostHog`
+            document.title = whitelabel ? baseTitle : `${baseTitle} • Open Notion`
         } else if (notebook && (type === ExportType.Scene || type === ExportType.Embed)) {
             const baseTitle = notebook.title || 'Notebook'
-            document.title = whitelabel ? baseTitle : `${baseTitle} • PostHog`
+            document.title = whitelabel ? baseTitle : `${baseTitle} • Open Notion`
         }
     }, [dashboard, insight, notebook, type, whitelabel])
 

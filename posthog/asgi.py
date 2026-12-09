@@ -140,7 +140,7 @@ def lifetime_wrapper(func):
 # PostHogConfig.ready() handles setting the global analytics key in WSGI. The same code couldn't run
 # in ASGI because ready() doesn't expose an async interface.
 def self_capture_wrapper(func):
-    if not settings.DEBUG or not settings.SELF_CAPTURE:
+    if not settings.DEBUG or not settings.SELF_CAPTURE or settings.OPT_OUT_CAPTURE:
         return func
 
     async def inner(scope, receive, send):

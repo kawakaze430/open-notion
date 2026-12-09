@@ -1,0 +1,49 @@
+version = 1
+
+[[repository]]
+path = "vendor/infi.clickhouse_orm"
+upstream = "https://github.com/PostHog/infi.clickhouse_orm"
+pin = "fa20b806e32cf748dfee3545d8926b9c36aff789"
+commit = "fa20b806e32cf748dfee3545d8926b9c36aff789"
+license = "BSD-3-Clause"
+license_file = "LICENSE"
+
+[[repository]]
+path = "vendor/uWebSockets.js"
+upstream = "https://github.com/uNetworking/uWebSockets.js"
+pin = "e0f56ebb4b349017f006e14d1cd29052f2a7121d"
+commit = "e0f56ebb4b349017f006e14d1cd29052f2a7121d"
+license = "Apache-2.0"
+license_file = "LICENSE"
+
+[[repository]]
+path = "vendor/pytest-split"
+upstream = "https://github.com/PostHog/pytest-split"
+pin = "v0.11.0-posthog.13"
+commit = "9ce92c24e642acfba8b4dde5b49a050ab7a104b6"
+license = "MIT"
+license_file = "LICENSE"
+
+[[repository]]
+path = "vendor/axum-test-helper"
+upstream = "https://github.com/posthog/axum-test-helper.git"
+pin = "c09ada6f543a8cc06263548103c91a28a010944a"
+commit = "c09ada6f543a8cc06263548103c91a28a010944a"
+license = "MIT"
+license_file = "LICENSE"
+
+[[repository]]
+path = "vendor/antlr4"
+upstream = "https://github.com/antlr/antlr4"
+pin = "4.13.2"
+commit = "cc82115a4e7f53d71d9d905caa2c2dfa4da58899"
+license = "BSD-3-Clause"
+license_file = "LICENSE.txt"
+
+[[repository]]
+path = "vendor/whisper.cpp"
+upstream = "https://github.com/ggml-org/whisper.cpp"
+pin = "v1.9.5"
+commit = "d1be6fde11ac6e0407606b4e42fe72d34add8037"
+license = "MIT"
+license_file = "LICENSE"

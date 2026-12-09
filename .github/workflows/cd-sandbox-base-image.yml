@@ -17,6 +17,7 @@ on:
             - '.github/actions/setup-uv/**'
             - '.github/actions/download-context-mill-skills/**'
             - 'products/tasks/backend/sandbox/images/**'
+            - 'vendor/whisper.cpp/**'
             - 'packages/agent/agent-shadow/**'
             - 'products/posthog_ai/scripts/**'
             - 'products/signals/scripts/**'
@@ -87,6 +88,7 @@ jobs:
                         - '.github/actions/setup-uv/**'
                         - '.github/actions/download-context-mill-skills/**'
                         - 'products/tasks/backend/sandbox/images/**'
+                        - 'vendor/whisper.cpp/**'
                         - 'packages/agent/agent-shadow/**'
                         - 'products/*/skills/**'
                         - 'products/posthog_ai/scripts/**'
@@ -578,6 +580,7 @@ jobs:
                   sparse-checkout: |
                       /.dockerignore
                       /products/tasks/backend/sandbox/images/
+                      /vendor/whisper.cpp/
                       /packages/owners-yaml/owners_yaml/
                       /packages/agent/agent-shadow/
                       /products/signals/scripts/score_assignees.py

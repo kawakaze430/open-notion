@@ -10,7 +10,8 @@ ARG BIN
 ARG BUILD_FEATURES=""
 ENV PROTO_ROOT=../proto
 
-COPY . .
+COPY rust/ .
+COPY vendor/axum-test-helper/ /vendor/axum-test-helper/
 RUN cargo chef prepare --recipe-path recipe.json --bin $BIN
 
 FROM base AS builder
@@ -35,6 +36,7 @@ ENV PROTO_ROOT=../proto SCCACHE_WEBDAV_KEY_PREFIX=${SCCACHE_WEBDAV_KEY_PREFIX}
 RUN apt-get update && apt-get install build-essential libssl-dev pkg-config cmake libclang-dev protobuf-compiler -y
 
 COPY --from=planner /app/recipe.json recipe.json
+COPY vendor/axum-test-helper/ /vendor/axum-test-helper/
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=$SCCACHE_DIR,sharing=locked \
@@ -44,7 +46,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo chef cook --release --recipe-path recipe.json --bin $BIN ${BUILD_FEATURES:+--features $BUILD_FEATURES} && \
     sccache --show-stats
 
-COPY . .
+COPY rust/ .
 RUN --mount=type=secret,id=SCCACHE_WEBDAV_ENDPOINT,required=false \
     --mount=type=secret,id=SCCACHE_WEBDAV_TOKEN,required=false \
     --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
@@ -116,11 +118,11 @@ FROM debian:bookworm-slim AS deploy-requirements
 # SQLX_DATABASES comes from the image's sqlx_databases entry in .github/rust-images.yml.
 ARG SQLX_DATABASES=""
 WORKDIR /src
-COPY persons_migrations ./persons_migrations
-COPY behavioral_cohorts_migrations ./behavioral_cohorts_migrations
-COPY cyclotron-node-migrations ./cyclotron-node-migrations
-COPY flags_read_store_migrations ./flags_read_store_migrations
-COPY bin/write-deploy-requirements ./write-deploy-requirements
+COPY rust/persons_migrations ./persons_migrations
+COPY rust/behavioral_cohorts_migrations ./behavioral_cohorts_migrations
+COPY rust/cyclotron-node-migrations ./cyclotron-node-migrations
+COPY rust/flags_read_store_migrations ./flags_read_store_migrations
+COPY rust/bin/write-deploy-requirements ./write-deploy-requirements
 RUN sh ./write-deploy-requirements "$SQLX_DATABASES" /schema-requirements.json /src
 
 FROM debian:bookworm-slim AS runtime

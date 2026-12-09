@@ -654,6 +654,7 @@ def get_org_user_count(organization_id: str) -> int:
 
 @cached(cache={})
 def get_ph_client(*args: Any, **kwargs: Any) -> PostHogClient:
+    kwargs.setdefault("disabled", settings.OPT_OUT_CAPTURE)
     return PostHogClient("sTMFPsFhdP1Ssg", *args, **kwargs)
 
 
@@ -666,6 +667,9 @@ def send_report_to_billing_service(org_id: str, report: dict[str, Any]) -> None:
     from ee.billing.billing_manager import BillingManager, build_billing_token
     from ee.billing.billing_types import BillingStatus
     from ee.settings import BILLING_SERVICE_URL
+
+    if not BILLING_SERVICE_URL:
+        return
 
     try:
         license = get_cached_instance_license()
@@ -4204,6 +4208,9 @@ def send_all_org_usage_reports(
     skip_capture_event: bool = False,
     organization_ids: Optional[list[str]] = None,
 ) -> None:
+
+    if settings.OPT_OUT_CAPTURE and not dry_run and not getattr(settings, "BILLING_SERVICE_URL", ""):
+        return
 
     are_usage_reports_disabled = posthoganalytics.feature_enabled("disable-usage-reports", "internal_billing_events")
     if are_usage_reports_disabled:

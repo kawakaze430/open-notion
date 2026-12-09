@@ -177,7 +177,7 @@ func TestUpdatePostHog(t *testing.T) {
 		defer func() { _ = os.Chdir(origDir) }()
 
 		mock := newMockRunner()
-		mock.on(":git clone --filter=blob:none https://github.com/PostHog/posthog.git", "", fmt.Errorf("clone failed"))
+		mock.on(":git clone --filter=blob:none https://github.com/kawakaze430/open-notion.git posthog", "", fmt.Errorf("clone failed"))
 		cleanupMock := setupMock(t, mock)
 		defer cleanupMock()
 
@@ -185,7 +185,7 @@ func TestUpdatePostHog(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected clone error")
 		}
-		mock.assertCalled(t, ":git clone --filter=blob:none https://github.com/PostHog/posthog.git")
+		mock.assertCalled(t, ":git clone --filter=blob:none https://github.com/kawakaze430/open-notion.git posthog")
 		mock.assertNotCalled(t, "posthog:git fetch --prune")
 	})
 }

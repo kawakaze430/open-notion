@@ -1,7 +1,7 @@
 {
     "name": "@posthog/root",
     "version": "0.0.0",
-    "description": "",
+    "description": "Open Notion, a self-hosted product analytics platform",
     "homepage": "https://github.com/kawakaze430/open-notion#readme",
     "bugs": {
         "url": "https://github.com/kawakaze430/open-notion/issues"

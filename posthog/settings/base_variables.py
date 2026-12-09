@@ -53,7 +53,9 @@ SELF_CAPTURE_HOST: str = get_from_env("SELF_CAPTURE_HOST", "")
 E2E_TESTING: bool = get_from_env(
     "E2E_TESTING", False, type_cast=str_to_bool
 )  # whether the app is currently running for E2E tests
-OPT_OUT_CAPTURE: bool = get_from_env("OPT_OUT_CAPTURE", False, type_cast=str_to_bool)
+OPT_OUT_CAPTURE: bool = get_from_env(
+    "OPT_OUT_CAPTURE", CLOUD_DEPLOYMENT not in ("US", "EU", "DEV", "E2E"), type_cast=str_to_bool
+)
 BENCHMARK: bool = get_from_env("BENCHMARK", False, type_cast=str_to_bool)
 if E2E_TESTING:
     logger.warning(

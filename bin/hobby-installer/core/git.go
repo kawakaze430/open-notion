@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const posthogRepoURL = "https://github.com/PostHog/posthog.git"
+const posthogRepoURL = "https://github.com/kawakaze430/open-notion.git"
 
 // Function variables for testability - tests swap these to mock command execution
 var (
@@ -25,7 +25,7 @@ func ClonePostHog() error {
 	}
 
 	logger.WriteString("Cloning PostHog repository...\n")
-	_, err := runCmd("git", "clone", "--filter=blob:none", posthogRepoURL)
+	_, err := runCmd("git", "clone", "--filter=blob:none", posthogRepoURL, "posthog")
 	if err == nil {
 		logger.WriteString("Repository cloned successfully\n")
 	}
@@ -157,8 +157,6 @@ func CopyComposeFiles() error {
 		return err
 	}
 
-	// Copy as-is — Docker Compose reads REGISTRY_URL, POSTHOG_APP_TAG, and
-	// POSTHOG_NODE_TAG from .env at runtime, so no substitution needed here.
 	return copyFile("posthog/docker-compose.hobby.yml", "docker-compose.yml")
 }
 
@@ -166,6 +164,10 @@ func copyFile(src, dst string) error {
 	data, err := os.ReadFile(src)
 	if err != nil {
 		return err
+	}
+	if strings.HasSuffix(src, ".yml") {
+		// The source checkout is beside the copied Compose file in installer deployments.
+		data = []byte(strings.ReplaceAll(string(data), "${OPEN_NOTION_SOURCE_DIR:-.}", "${OPEN_NOTION_SOURCE_DIR:-./posthog}"))
 	}
 	return os.WriteFile(dst, data, 0644)
 }

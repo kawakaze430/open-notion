@@ -44,11 +44,11 @@ owners-yaml = "owners_yaml.cli:main"
 
 [project.urls]
 Homepage = "https://owners-yaml.posthog.dev"
-Documentation = "https://github.com/PostHog/posthog/tree/master/packages/owners-yaml#readme"
-Specification = "https://github.com/PostHog/posthog/blob/master/packages/owners-yaml/SPEC.md"
-Changelog = "https://github.com/PostHog/posthog/blob/master/packages/owners-yaml/CHANGELOG.md"
-Repository = "https://github.com/PostHog/posthog/tree/master/packages/owners-yaml"
-Issues = "https://github.com/PostHog/posthog/issues"
+Documentation = "https://github.com/kawakaze430/open-notion/tree/master/packages/owners-yaml#readme"
+Specification = "https://github.com/kawakaze430/open-notion/blob/master/packages/owners-yaml/SPEC.md"
+Changelog = "https://github.com/kawakaze430/open-notion/blob/master/packages/owners-yaml/CHANGELOG.md"
+Repository = "https://github.com/kawakaze430/open-notion/tree/master/packages/owners-yaml"
+Issues = "https://github.com/kawakaze430/open-notion/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["owners_yaml"]

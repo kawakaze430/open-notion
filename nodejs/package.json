@@ -154,7 +154,7 @@
         "tldts": "^6.1.57",
         "typescript": "catalog:compiler-api",
         "typescript-native": "catalog:",
-        "uWebSockets.js": "https://codeload.github.com/uNetworking/uWebSockets.js/tar.gz/e0f56ebb4b349017f006e14d1cd29052f2a7121d",
+        "uWebSockets.js": "file:../vendor/uWebSockets.js",
         "ultimate-express": "2.0.13",
         "undici": "^8.12.3",
         "undici-types": "7.3.0",

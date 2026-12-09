@@ -1,19 +1,15 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/posthog-logo-dark.svg">
-    <img alt="PostHog logo" src=".github/posthog-logo-light.svg" width="440">
-  </picture>
+  <strong>Open Notion</strong>
 </p>
 <p align="center">
-  <a href='https://github.com/PostHog/posthog/graphs/contributors'><img alt="GitHub contributors" src="https://img.shields.io/github/contributors/posthog/posthog"/></a>
+  <a href='https://github.com/kawakaze430/open-notion/graphs/contributors'><img alt="GitHub contributors" src="https://img.shields.io/github/contributors/kawakaze430/open-notion"/></a>
   <a href='http://makeapullrequest.com'><img alt='PRs Welcome' src='https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=shields'/></a>
-  <img alt="Docker Pulls" src="https://img.shields.io/docker/pulls/posthog/posthog"/>
-  <a href="https://github.com/PostHog/posthog/commits/master"><img alt="GitHub commit activity" src="https://img.shields.io/github/commit-activity/m/posthog/posthog"/> </a>
-  <a href="https://github.com/PostHog/posthog/issues?q=is%3Aissue%20state%3Aclosed"><img alt="GitHub closed issues" src="https://img.shields.io/github/issues-closed/posthog/posthog"/> </a>
+  <a href="https://github.com/kawakaze430/open-notion/commits/master"><img alt="GitHub commit activity" src="https://img.shields.io/github/commit-activity/m/kawakaze430/open-notion"/> </a>
+  <a href="https://github.com/kawakaze430/open-notion/issues?q=is%3Aissue%20state%3Aclosed"><img alt="GitHub closed issues" src="https://img.shields.io/github/issues-closed/kawakaze430/open-notion"/> </a>
 </p>
 
 <p align="center">
-  <a href="https://posthog.com/docs">Docs</a> - <a href="https://posthog.com/community">Community</a> - <a href="https://posthog.com/roadmap">Roadmap</a> - <a href="https://posthog.com/why">Why PostHog?</a> - <a href="https://posthog.com/changelog">Changelog</a> - <a href="https://github.com/PostHog/posthog/issues/new?assignees=&labels=bug&template=bug_report.yml">Bug reports</a>
+  <a href="./docs/">Open Notion docs</a> - <a href="https://posthog.com/docs">Upstream docs</a> - <a href="https://posthog.com/community">Community</a> - <a href="https://posthog.com/roadmap">Roadmap</a> - <a href="https://posthog.com/why">Why PostHog?</a> - <a href="https://posthog.com/changelog">Changelog</a> - <a href="https://github.com/kawakaze430/open-notion/issues/new?assignees=&labels=bug&template=bug_report.yml">Bug reports</a>
 </p>
 
 <p align="center">
@@ -22,9 +18,9 @@
   </a>
 </p>
 
-## PostHog is your product's context layer
+## Open Notion is your product’s context layer
 
-[PostHog](https://posthog.com/) ingests and stores your analytics, errors, replays, and business data so you and your agents can query and act on it. It gives you every tool you need to build a successful product, and captures the context agents need to diagnose problems, uncover opportunities, and ship fixes:
+Open Notion is a standalone fork of [PostHog](https://posthog.com/) that ingests and stores your analytics, errors, replays, and business data so you and your agents can query and act on it. It gives you every tool you need to build a successful product, and captures the context agents need to diagnose problems, uncover opportunities, and ship fixes:
 
 **Analytics**
 
@@ -85,26 +81,26 @@ The docs are indexed for you at [posthog.com/llms.txt](https://posthog.com/llms.
 
 </details>
 
-All of this is free to use with a [monthly free tier](https://posthog.com/pricing) for each product. No card is required, and 97% of users pay $0. Join the 500,000+ teams already shipping with PostHog by signing up for [PostHog Cloud US](https://us.posthog.com/signup) or [PostHog Cloud EU](https://eu.posthog.com/signup).
+Upstream PostHog Cloud offers a [monthly free tier](https://posthog.com/pricing) for each product. No card is required, and 97% of users pay $0. Join the 500,000+ teams already shipping with PostHog by signing up for [PostHog Cloud US](https://us.posthog.com/signup) or [PostHog Cloud EU](https://eu.posthog.com/signup).
 
 ## Table of Contents
 
-- [PostHog is your product's context layer](#posthog-is-your-products-context-layer)
+- [Open Notion is your product’s context layer](#open-notion-is-your-products-context-layer)
 - [Table of Contents](#table-of-contents)
-- [Getting started with PostHog](#getting-started-with-posthog)
-  - [PostHog Cloud (Recommended)](#posthog-cloud-recommended)
+- [Getting started with Open Notion](#getting-started-with-open-notion)
+  - [Upstream PostHog Cloud](#upstream-posthog-cloud)
   - [Local Docker build](#local-docker-build)
-- [Setting up PostHog](#setting-up-posthog)
+- [Instrumenting your Open Notion instance](#instrumenting-your-open-notion-instance)
 - [Learning more about PostHog](#learning-more-about-posthog)
 - [Contributing](#contributing)
 - [Open-source vs. paid](#open-source-vs-paid)
 - [We’re hiring!](#were-hiring)
 
-## Getting started with PostHog
+## Getting started with Open Notion
 
-### PostHog Cloud (Recommended)
+### Upstream PostHog Cloud
 
-The fastest and most reliable way to get started with PostHog is signing up for free to [PostHog Cloud](https://us.posthog.com/signup) or [PostHog Cloud EU](https://eu.posthog.com/signup). Your first 1 million events, 5k recordings, 1M flag requests, 100k exceptions, 10GB of logs, and 1500 survey responses are free every month, after which you pay based on usage.
+The upstream project operates a separate hosted service. You can sign up to [PostHog Cloud](https://us.posthog.com/signup) or [PostHog Cloud EU](https://eu.posthog.com/signup). Your first 1 million events, 5k recordings, 1M flag requests, 100k exceptions, 10GB of logs, and 1500 survey responses are free every month, after which you pay based on usage.
 
 ### Local Docker build
 
@@ -116,13 +112,25 @@ cd open-notion
 docker compose -f docker-compose.dev-full.yml -f docker-compose.local.yml build web
 ```
 
+For a hobby deployment, set `DOMAIN`, `CADDY_HOST`, `POSTHOG_SECRET`,
+`ENCRYPTION_SALT_KEYS`, `OBJECT_STORAGE_ACCESS_KEY_ID`, and `OBJECT_STORAGE_SECRET_ACCESS_KEY`
+in your local environment or an untracked `.env`. Set `CADDY_HOST` to your deployment hostname for TLS. From the repository root, run:
+
+```bash
+docker compose -f docker-compose.hobby.yml up -d --build
+```
+
+Compose builds Open Notion service images from the checkout. Telemetry and the
+remote billing service are off by default. See the [dependency audit](DEPENDENCY_AUDIT.md)
+and [vendor pins](VERSIONS.lock) for the remaining build downloads and service endpoints.
+
 Open source deployments should scale to approximately 100k events per month, after which we recommend [migrating to a PostHog Cloud](https://posthog.com/docs/migrate/migrate-to-cloud).
 
-We _do not_ provide customer support or offer guarantees for open source deployments. See our [self-hosting docs](https://posthog.com/docs/self-host), [troubleshooting guide](https://posthog.com/docs/self-host/deploy/troubleshooting), and [disclaimer](https://posthog.com/docs/self-host/open-source/disclaimer) for more info.
+See the upstream [self-hosting docs](https://posthog.com/docs/self-host), [troubleshooting guide](https://posthog.com/docs/self-host/deploy/troubleshooting), and [disclaimer](https://posthog.com/docs/self-host/open-source/disclaimer) for more information.
 
-## Setting up PostHog
+## Instrumenting your Open Notion instance
 
-Once you've got a PostHog instance, the fastest way to set it up is the setup wizard, which installs and configures PostHog in your app for you:
+The upstream SDK names and APIs also work with Open Notion. Point the SDK at your instance and use its project key. The upstream setup wizard is available when using PostHog Cloud:
 
 ```bash
 npx -y @posthog/wizard@latest
@@ -151,17 +159,17 @@ Curious about how to make the most of PostHog? We wrote a guide to [winning with
 
 ## Contributing
 
-We <3 contributions big and small:
+We welcome contributions of all sizes:
 
 - Vote on features or get early access to beta functionality in our [roadmap](https://posthog.com/roadmap)
 - Open a PR (see our instructions on [developing PostHog locally](https://posthog.com/handbook/engineering/developing-locally))
-- Submit a feature request on [our roadmap](https://posthog.com/roadmap) or a [bug report](https://github.com/PostHog/posthog/issues/new?assignees=&labels=bug&template=bug_report.yml)
+- Submit a feature request on [the Open Notion issue tracker](https://github.com/kawakaze430/open-notion/issues) or a [bug report](https://github.com/kawakaze430/open-notion/issues/new?assignees=&labels=bug&template=bug_report.yml)
 
 For an overview of the codebase structure, see [monorepo layout](docs/internal/monorepo-layout.md) and [products](products/README.md).
 
 ## Open-source vs. paid
 
-This repo is available under the [MIT expat license](https://github.com/PostHog/posthog/blob/master/LICENSE), except for the `ee` directory (which has its [license here](https://github.com/PostHog/posthog/blob/master/ee/LICENSE)) if applicable.
+The main project is available under the [MIT expat license](https://github.com/kawakaze430/open-notion/blob/master/LICENSE), except for the `ee` directory (which has its [license here](https://github.com/kawakaze430/open-notion/blob/master/ee/LICENSE)) if applicable.
 
 Need _absolutely 💯% FOSS_? Check out our [posthog-foss](https://github.com/PostHog/posthog-foss) repository, which is purged of all proprietary code and features.
 

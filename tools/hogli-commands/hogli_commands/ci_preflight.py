@@ -947,7 +947,11 @@ def ci_preflight(
     # a push on lint errors in a scratch file is a false block. Advisory/--fix runs keep
     # the working tree in scope so agents can clean edits before committing, minus untracked
     # files, which are often scratch scripts and local tool configs that --fix must not rewrite.
-    files = changed_files(against, include_worktree=not strict, include_untracked=include_untracked)
+    files = [
+        path
+        for path in changed_files(against, include_worktree=not strict, include_untracked=include_untracked)
+        if not path.startswith("vendor/")
+    ]
     base = against or "origin/master"
 
     triggered: list[DiffCheck] = []

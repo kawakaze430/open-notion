@@ -246,6 +246,9 @@ RUN apt-get update && \
     && \
     rm -rf /var/lib/apt/lists/*
 
+COPY vendor/infi.clickhouse_orm/ vendor/infi.clickhouse_orm/
+COPY vendor/pytest-split/ vendor/pytest-split/
+
 # Install Python dependencies using cache mount for faster rebuilds
 # Cache ID includes libxmlsec1 version to bust cache when system library changes
 RUN --mount=type=cache,id=uv-libxmlsec1.2.37-2,target=/root/.cache/uv \

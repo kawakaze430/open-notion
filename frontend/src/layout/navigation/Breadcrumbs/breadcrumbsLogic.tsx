@@ -284,7 +284,7 @@ export const breadcrumbsLogic = kea<breadcrumbsLogicType>([
                         .filter((breadcrumb) => !!breadcrumb.name)
                         .map((breadcrumb) => breadcrumb.name)
                         .reverse(),
-                    preflight?.demo ? 'PostHog Demo' : 'PostHog',
+                    preflight?.demo ? 'Open Notion Demo' : 'Open Notion',
                 ].join(' • '),
         ],
     })),

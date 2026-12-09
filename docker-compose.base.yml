@@ -166,8 +166,8 @@ services:
             retries: 30
             start_period: 10s
         volumes:
-            - ./docker/postgres-init-scripts:/docker-entrypoint-initdb.d
-            - ./products:/products:ro
+            - ${OPEN_NOTION_SOURCE_DIR:-.}/docker/postgres-init-scripts:/docker-entrypoint-initdb.d
+            - ${OPEN_NOTION_SOURCE_DIR:-.}/products:/products:ro
 
     redis7:
         image: redis:7.2-alpine
@@ -363,6 +363,8 @@ services:
         env_file: .env.services
         environment: &worker_env
             OTEL_SDK_DISABLED: 'true'
+            OPT_OUT_CAPTURE: ${OPT_OUT_CAPTURE:-true}
+            BILLING_SERVICE_URL: ${BILLING_SERVICE_URL:-}
             API_QUERIES_PER_TEAM: '{"1": 100}'
             KAFKA_HOSTS: 'kafka'
             DEPLOYMENT: hobby
@@ -378,9 +380,11 @@ services:
         restart: on-failure
 
     capture:
-        image: ghcr.io/posthog/posthog/capture:master
+        image: open-notion-capture:local
+        pull_policy: build
         build:
-            context: rust/
+            context: .
+            dockerfile: rust/Dockerfile
             args:
                 BIN: capture
         restart: on-failure
@@ -397,9 +401,11 @@ services:
             RUST_LOG: 'info,rdkafka=warn'
 
     replay-capture:
-        image: ghcr.io/posthog/posthog/capture:master
+        image: open-notion-capture:local
+        pull_policy: build
         build:
-            context: rust/
+            context: .
+            dockerfile: rust/Dockerfile
             args:
                 BIN: capture
         restart: on-failure
@@ -413,9 +419,11 @@ services:
             CAPTURE_MODE: recordings
 
     capture-ai:
-        image: ghcr.io/posthog/posthog/capture:master
+        image: open-notion-capture:local
+        pull_policy: build
         build:
-            context: rust/
+            context: .
+            dockerfile: rust/Dockerfile
             args:
                 BIN: capture
         restart: on-failure
@@ -436,9 +444,11 @@ services:
             RUST_LOG: 'info,rdkafka=warn'
 
     capture-logs:
-        image: ghcr.io/posthog/posthog/capture-logs:master
+        image: open-notion-capture-logs:local
+        pull_policy: build
         build:
-            context: rust/
+            context: .
+            dockerfile: rust/Dockerfile
             args:
                 BIN: capture-logs
         restart: on-failure
@@ -456,9 +466,11 @@ services:
             - default
 
     property-defs-rs:
-        image: ghcr.io/posthog/posthog/property-defs-rs:master
+        image: open-notion-property-defs-rs:local
+        pull_policy: build
         build:
-            context: rust/
+            context: .
+            dockerfile: rust/Dockerfile
             args:
                 BIN: property-defs-rs
         restart: on-failure
@@ -470,9 +482,11 @@ services:
             FILTER_MODE: 'opt-out'
 
     feature-flags:
-        image: ghcr.io/posthog/posthog/feature-flags:master
+        image: open-notion-feature-flags:local
+        pull_policy: build
         build:
-            context: rust/
+            context: .
+            dockerfile: rust/Dockerfile
             args:
                 BIN: feature-flags
         restart: on-failure
@@ -507,9 +521,11 @@ services:
             COOKIELESS_REDIS_PORT: 6379
 
     usage-ingestion:
-        image: ghcr.io/posthog/posthog/usage-ingestion:master
+        image: open-notion-usage-ingestion:local
+        pull_policy: build
         build:
-            context: rust/
+            context: .
+            dockerfile: rust/Dockerfile
             args:
                 BIN: usage-ingestion
         restart: on-failure
@@ -525,9 +541,11 @@ services:
             RUST_LOG: 'info'
 
     personhog-replica:
-        image: ghcr.io/posthog/posthog/personhog-replica:master
+        image: open-notion-personhog-replica:local
+        pull_policy: build
         build:
-            context: rust/
+            context: .
+            dockerfile: rust/Dockerfile
             args:
                 BIN: personhog-replica
         restart: on-failure
@@ -538,9 +556,11 @@ services:
             METRICS_PORT: '9100'
 
     personhog-router:
-        image: ghcr.io/posthog/posthog/personhog-router:master
+        image: open-notion-personhog-router:local
+        pull_policy: build
         build:
-            context: rust/
+            context: .
+            dockerfile: rust/Dockerfile
             args:
                 BIN: personhog-router
         restart: on-failure
@@ -555,9 +575,11 @@ services:
         # The same router binary in leader mode: person writes and strong
         # reads go to leader pods via etcd partition routing; the rest goes
         # to the replica.
-        image: ghcr.io/posthog/posthog/personhog-router:master
+        image: open-notion-personhog-router:local
+        pull_policy: build
         build:
-            context: rust/
+            context: .
+            dockerfile: rust/Dockerfile
             args:
                 BIN: personhog-router
         restart: on-failure
@@ -572,9 +594,11 @@ services:
             METRICS_PORT: '9104'
 
     personhog-leader:
-        image: ghcr.io/posthog/posthog/personhog-leader:master
+        image: open-notion-personhog-leader:local
+        pull_policy: build
         build:
-            context: rust/
+            context: .
+            dockerfile: rust/Dockerfile
             args:
                 BIN: personhog-leader
         restart: on-failure
@@ -597,9 +621,11 @@ services:
             METRICS_PORT: '9102'
 
     personhog-writer:
-        image: ghcr.io/posthog/posthog/personhog-writer:master
+        image: open-notion-personhog-writer:local
+        pull_policy: build
         build:
-            context: rust/
+            context: .
+            dockerfile: rust/Dockerfile
             args:
                 BIN: personhog-writer
         restart: on-failure
@@ -616,9 +642,11 @@ services:
             METRICS_PORT: '9103'
 
     personhog-identity:
-        image: ghcr.io/posthog/posthog/personhog-identity:master
+        image: open-notion-personhog-identity:local
+        pull_policy: build
         build:
-            context: rust/
+            context: .
+            dockerfile: rust/Dockerfile
             args:
                 BIN: personhog-identity
         restart: on-failure
@@ -632,9 +660,11 @@ services:
             METRICS_PORT: '9108'
 
     hypercache-server:
-        image: ghcr.io/posthog/posthog/hypercache-server:master
+        image: open-notion-hypercache-server:local
+        pull_policy: build
         build:
-            context: rust/
+            context: .
+            dockerfile: rust/Dockerfile
             args:
                 BIN: hypercache-server
         restart: on-failure
@@ -753,7 +783,10 @@ services:
             TRACES_REDIS_TLS: 'false'
 
     livestream:
-        image: 'ghcr.io/posthog/posthog/livestream:master'
+        image: open-notion-livestream:local
+        pull_policy: build
+        build:
+            context: ${OPEN_NOTION_SOURCE_DIR:-.}/livestream
         restart: on-failure
         depends_on:
             kafka:

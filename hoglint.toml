@@ -9,6 +9,7 @@ first_party  = ["posthog", "ee", "common", "products", "tools", "services", "pac
 # Eval trees orchestrate many products by design. tools/infra-scripts is a separate deployable
 # that imports the `posthog` SDK, not this repo's `posthog` package.
 exclude      = [
+  "vendor/**",
   "docs/**",
   "products/*/evals/**",
   "products/posthog_ai/eval_harness/**",

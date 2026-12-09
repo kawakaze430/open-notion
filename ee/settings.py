@@ -4,7 +4,7 @@ Django settings for PostHog Enterprise Edition.
 
 import os
 
-from posthog.settings import AUTHENTICATION_BACKENDS, DEBUG, DEMO, MIDDLEWARE, SITE_URL
+from posthog.settings import AUTHENTICATION_BACKENDS, CLOUD_DEPLOYMENT, DEBUG, DEMO, MIDDLEWARE, SITE_URL
 from posthog.settings.utils import get_from_env
 from posthog.utils import str_to_bool
 
@@ -78,7 +78,9 @@ MATERIALIZE_COLUMNS_BACKFILL_PERIOD_DAYS = get_from_env("MATERIALIZE_COLUMNS_BAC
 # Maximum number of columns to materialize at once. Avoids running into resource bottlenecks (storage + ingest + backfilling).
 MATERIALIZE_COLUMNS_MAX_AT_ONCE = get_from_env("MATERIALIZE_COLUMNS_MAX_AT_ONCE", 100, type_cast=int)
 
-BILLING_SERVICE_URL = get_from_env("BILLING_SERVICE_URL", "https://billing.posthog.com")
+BILLING_SERVICE_URL = os.environ.get(
+    "BILLING_SERVICE_URL", "https://billing.posthog.com" if CLOUD_DEPLOYMENT in ("US", "EU", "DEV", "E2E") else ""
+)
 # Lifetime of the access token PostHog mints for the public billing API (ee/billing/access_token.py).
 BILLING_ACCESS_TOKEN_TTL_SECONDS: int = get_from_env("BILLING_ACCESS_TOKEN_TTL_SECONDS", 15 * 60, type_cast=int)
 

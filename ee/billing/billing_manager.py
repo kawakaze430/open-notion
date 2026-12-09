@@ -557,7 +557,7 @@ class BillingManager:
         *,
         timeout: tuple[float, float] | None,
     ) -> BillingStatus | None:
-        if not self.license or not self.license.is_v2_license:
+        if not BILLING_SERVICE_URL or not self.license or not self.license.is_v2_license:
             return None
 
         # Get billing info from billing service
@@ -827,6 +827,9 @@ class BillingManager:
     def _get_products(
         self, organization: Organization | None, *, timeout: tuple[float, float] | None = None
     ) -> list[dict[str, Any]]:
+        if not BILLING_SERVICE_URL:
+            return []
+
         headers = {}
         params = {"plan": "standard"}
 

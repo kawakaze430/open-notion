@@ -146,7 +146,7 @@ func DockerComposePull() error {
 	GetLogger().WriteString("Pulling Docker images (this may take a while)...\n")
 
 	cmd, args := GetDockerComposeCommand()
-	fullArgs := append(args, "-f", "docker-compose.yml", "pull")
+	fullArgs := append(args, "-f", "docker-compose.yml", "pull", "--ignore-buildable")
 	_, err := RunCommand(cmd, fullArgs...)
 	if err == nil {
 		GetLogger().WriteString("All images pulled successfully\n")
@@ -159,7 +159,7 @@ func DockerComposeUpWithRetry(maxAttempts int) error {
 	logger.WriteString("Starting PostHog containers...\n")
 
 	cmd, args := GetDockerComposeCommand()
-	fullArgs := append(args, "-f", "docker-compose.yml", "up", "-d", "--no-build", "--pull", "always", "--remove-orphans")
+	fullArgs := append(args, "-f", "docker-compose.yml", "up", "-d", "--build", "--remove-orphans")
 
 	var lastErr error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {

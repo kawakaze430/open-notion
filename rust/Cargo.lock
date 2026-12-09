@@ -1543,7 +1543,6 @@ dependencies = [
 [[package]]
 name = "axum-test-helper"
 version = "0.4.0"
-source = "git+https://github.com/posthog/axum-test-helper.git?rev=c09ada6f543a8cc06263548103c91a28a010944a#c09ada6f543a8cc06263548103c91a28a010944a"
 dependencies = [
  "axum 0.7.9",
  "bytes",

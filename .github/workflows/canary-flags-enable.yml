@@ -777,7 +777,7 @@ jobs:
               uses: depot/build-push-action@v1.17.0
               with:
                   project: vglf58qgzw
-                  context: ./rust/
+                  context: .
                   file: ./rust/Dockerfile
                   push: true
                   # One push writes the same digest to both registries.

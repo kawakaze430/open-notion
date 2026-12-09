@@ -222,7 +222,7 @@ jobs:
               uses: depot/build-push-action@5f3b3c2e5a00f0093de47f657aeaefcedff27d18 # v1.17.0
               with:
                   project: ${{ matrix.project }}
-                  context: ./rust/
+                  context: ${{ matrix.dockerfile == './rust/Dockerfile.sqlx-migrate' && './rust/' || '.' }}
                   file: ${{ matrix.dockerfile }}
                   target: ${{ matrix.target || '' }}
                   push: ${{ inputs.push }}

@@ -69,6 +69,11 @@ services/agent-*/.next
 !pnpm-workspace.yaml
 !pyproject.toml
 !uv.lock
+!vendor/
+!vendor/**
+vendor/infi.clickhouse_orm/build/
+vendor/infi.clickhouse_orm/src/*.egg-info/
+vendor/whisper.cpp/bindings/javascript/package.json
 !posthog
 !posthog.json
 !products

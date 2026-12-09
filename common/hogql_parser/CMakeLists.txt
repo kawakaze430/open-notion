@@ -5,23 +5,13 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-include(FetchContent)
-
-FetchContent_Declare(
-    antlr4
-    GIT_REPOSITORY https://github.com/antlr/antlr4.git
-    GIT_TAG 4.13.2
-)
+set(antlr4_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../vendor/antlr4")
 
 set(ANTLR_BUILD_CPP_TESTS OFF CACHE BOOL "" FORCE)
 set(ANTLR_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 set(ANTLR4_WITH_STATIC_CRT OFF CACHE BOOL "" FORCE)
 
-# Using FetchContent_Populate instead of FetchContent_MakeAvailable:
-# - ANTLR4: Only need runtime/Cpp subdirectory, not the full project
-FetchContent_Populate(antlr4)
-
-add_subdirectory(${antlr4_SOURCE_DIR}/runtime/Cpp EXCLUDE_FROM_ALL)
+add_subdirectory("${antlr4_SOURCE_DIR}/runtime/Cpp" "${CMAKE_CURRENT_BINARY_DIR}/antlr4" EXCLUDE_FROM_ALL)
 
 set(ANTLR_INCLUDE_DIR ${antlr4_SOURCE_DIR}/runtime/Cpp/runtime/src/)
 

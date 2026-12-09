@@ -26,8 +26,8 @@ classifiers = [
 ]
 
 [project.urls]
-Repository = "https://github.com/PostHog/posthog"
-Issues = "https://github.com/PostHog/posthog/issues"
+Repository = "https://github.com/kawakaze430/open-notion"
+Issues = "https://github.com/kawakaze430/open-notion/issues"
 
 [tool.maturin]
 module-name = "deltalite"

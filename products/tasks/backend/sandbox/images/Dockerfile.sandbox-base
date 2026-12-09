@@ -32,16 +32,10 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends build-essential cmake curl ca-certificates && \
     rm -rf /var/lib/apt/lists/*
 
-ARG WHISPER_CPP_VERSION=1.9.5
-ARG WHISPER_CPP_SHA256=ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720
+COPY vendor/whisper.cpp/ /src/
 # GGML_NATIVE=OFF keeps the binary portable across sandbox hosts. On amd64 the AVX2 family is
 # turned on explicitly, because a portable build without it transcribes about ten times slower.
 RUN set -eux; \
-    curl -fsSL --retry 3 -o /tmp/whisper.tar.gz \
-      "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v${WHISPER_CPP_VERSION}.tar.gz"; \
-    echo "${WHISPER_CPP_SHA256}  /tmp/whisper.tar.gz" | sha256sum -c -; \
-    mkdir /src; \
-    tar -xzf /tmp/whisper.tar.gz -C /src --strip-components=1; \
     case "$(dpkg --print-architecture)" in \
       amd64) cpu_flags="-DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON" ;; \
       *) cpu_flags="" ;; \

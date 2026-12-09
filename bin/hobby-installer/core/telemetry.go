@@ -1,6 +1,8 @@
 package core
 
 import (
+	"os"
+
 	"github.com/posthog/posthog-go/v2"
 )
 
@@ -10,6 +12,10 @@ const endpoint = "https://us.i.posthog.com"
 var client posthog.Client
 
 func init() {
+	if os.Getenv("OPEN_NOTION_INSTALLER_TELEMETRY") != "true" {
+		return
+	}
+
 	var err error
 	client, err = posthog.NewWithConfig(posthogAPIKey, posthog.Config{
 		Endpoint: endpoint,

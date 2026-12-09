@@ -845,6 +845,7 @@ def _prepare_local_modal_build_context(template: SandboxTemplate) -> tuple[str, 
         populate_skills_directory(context_dir / LOCAL_BUILT_SKILLS_PATH, base_dir=base_dir)
 
         shutil.copytree(base_dir / LOCAL_MODAL_AGENT_SHADOW_DIR, context_dir / LOCAL_MODAL_AGENT_SHADOW_DIR)
+        shutil.copytree(base_dir / "vendor/whisper.cpp", context_dir / "vendor/whisper.cpp")
 
     elif template == SandboxTemplate.NOTEBOOK_BASE:
         destination_kernel_module_path = context_dir / LOCAL_MODAL_NOTEBOOK_KERNEL_MODULE

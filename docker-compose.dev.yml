@@ -157,6 +157,7 @@ services:
             file: docker-compose.base.yml
             service: capture
         image: ghcr.io/posthog/posthog/capture:${POSTHOG_CAPTURE_TAG:-master}
+        pull_policy: missing
         restart: on-failure
         ports:
             - '3307:3000'
@@ -179,6 +180,7 @@ services:
             file: docker-compose.base.yml
             service: capture-ai
         image: ghcr.io/posthog/posthog/capture:${POSTHOG_CAPTURE_TAG:-master}
+        pull_policy: missing
         restart: on-failure
         ports:
             - '3309:3000'
