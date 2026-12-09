@@ -4,23 +4,24 @@ on:
     push:
         branches:
             - master
-    pull_request:
-        paths:
+        paths: &multinode-smoke-paths
             - 'posthog/clickhouse/migrations/**'
             - 'posthog/settings/data_stores.py'
             - 'posthog/clickhouse/cluster.py'
             - 'posthog/clickhouse/client/migration_tools.py'
-            - 'docker/clickhouse/config.d/multinode/**'
+            - 'docker/clickhouse/**'
             - 'docker-compose.multinode-clickhouse.yml'
             # The multinode stack extends this file, which pins the ClickHouse image.
             - 'docker-compose.base.yml'
-            # Migrations after 0364 run as the `migrations` user defined here.
-            - 'docker/clickhouse/users-dev.xml'
             - 'bin/migrate-clickhouse-with-prod-grants'
             - 'tools/infra-scripts/clickhouse-multinode/**'
             - 'posthog/clickhouse/hcl/**'
+            - 'pyproject.toml'
+            - 'uv.lock'
             - '.github/workflows/ci-clickhouse-multinode-migrations.yml'
             - '.github/actions/setup-uv/**'
+    pull_request:
+        paths: *multinode-smoke-paths
     workflow_dispatch:
 
 concurrency:

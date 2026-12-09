@@ -682,6 +682,8 @@ services:
         extends:
             file: docker-compose.base.yml
             service: personhog-replica
+        image: ghcr.io/posthog/posthog/personhog-replica:${POSTHOG_PERSONHOG_TAG:-master}
+        pull_policy: missing
         environment:
             PRIMARY_DATABASE_URL: postgres://posthog:posthog@db:5432/${POSTHOG_PERSONS_DB_NAME:-posthog}
         depends_on:
@@ -694,6 +696,8 @@ services:
         extends:
             file: docker-compose.base.yml
             service: personhog-router
+        image: ghcr.io/posthog/posthog/personhog-router:${POSTHOG_PERSONHOG_TAG:-master}
+        pull_policy: missing
         ports:
             - '50052:50052'
         depends_on:
@@ -791,6 +795,8 @@ services:
         extends:
             file: docker-compose.base.yml
             service: feature-flags
+        image: ghcr.io/posthog/posthog/feature-flags:${POSTHOG_FEATURE_FLAGS_TAG:-master}
+        pull_policy: missing
         depends_on:
             redis7:
                 condition: service_healthy
