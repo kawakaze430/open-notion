@@ -61,8 +61,10 @@ jobs:
         # and the stale upload is what the queue keeps scheduling by. Other
         # `edited` actions (title, body) cannot move a target, so they are left out.
         if: >-
-            contains(fromJSON('["opened", "synchronize", "reopened", "ready_for_review"]'), github.event.action)
-            || (github.event.action == 'edited' && github.event.changes.base != null)
+            github.repository == 'PostHog/posthog' && (
+                contains(fromJSON('["opened", "synchronize", "reopened", "ready_for_review"]'), github.event.action)
+                || (github.event.action == 'edited' && github.event.changes.base != null)
+            )
         uses: ./.github/workflows/trunk-impacted-targets.yml
         permissions:
             contents: read
