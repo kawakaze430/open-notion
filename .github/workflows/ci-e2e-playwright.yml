@@ -34,7 +34,7 @@ on:
             - '.github/workflows/ci-dagster.yml'
             - '.github/workflows/ci-storybook.yml'
             - '.github/workflows/ci-clickhouse-multinode-migrations.yml'
-             - '.github/workflows/ci-agent-skills.yml'
+            - '.github/workflows/ci-agent-skills.yml'
             - '.github/workflows/ci-nodejs.yml'
 permissions:
     contents: read
