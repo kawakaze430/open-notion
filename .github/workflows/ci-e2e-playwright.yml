@@ -34,7 +34,8 @@ on:
             - '.github/workflows/ci-dagster.yml'
             - '.github/workflows/ci-storybook.yml'
             - '.github/workflows/ci-clickhouse-multinode-migrations.yml'
-
+            - '.github/workflows/ci-agent-skills.yml'
+            - '.github/workflows/ci-nodejs.yml'
 permissions:
     contents: read
 
@@ -651,7 +652,11 @@ jobs:
         # .agents/skills/authoring-ci-workflows/SKILL.md. Talk to #team-devex before changing the size or
         # the worker counts below; they are tuned against each other.
         runs-on: ${{ github.repository == 'PostHog/posthog' && (startsWith(github.head_ref, 'trunk-merge/') && 'depot-ubuntu-24.04-16' || 'depot-ubuntu-24.04-8') || 'ubuntu-24.04' }}
-        timeout-minutes: ${{ github.repository == 'PostHog/posthog' && 45 || 90 }}
+        timeout-minutes: 45
+        strategy:
+            fail-fast: false
+            matrix:
+                shard: ${{ fromJSON(github.repository == 'PostHog/posthog' && '[1]' || '[1, 2, 3, 4]') }}
         permissions:
             contents: read
             pull-requests: write
@@ -669,6 +674,7 @@ jobs:
             # Granian workers added test failures and no speedup. Talk to #team-devex before changing either.
             GRANIAN_WORKERS: ${{ github.repository == 'PostHog/posthog' && (startsWith(github.head_ref, 'trunk-merge/') && 8 || 4) || 2 }}
             PLAYWRIGHT_WORKERS: ${{ github.repository == 'PostHog/posthog' && (startsWith(github.head_ref, 'trunk-merge/') && 12 || 6) || 2 }}
+            PLAYWRIGHT_SHARD_TOTAL: ${{ github.repository == 'PostHog/posthog' && 1 || 4 }}
         steps:
             - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
               with:
@@ -962,68 +968,69 @@ jobs:
                       echo "::warning::Schema restore failed (stale/incompatible cached dump?) — the migrate step below runs the full history"
                   fi
 
-            - parallel:
-                  - name: Apply postgres and clickhouse migrations and setup dev
-                    run: |
-                        # --skip-checks on each manage.py call below: the Django system-check
-                        # pass costs about 24s of wall clock per invocation here, and this step
-                        # runs three of them while the frontend build next door saturates every
-                        # core. The checks are development-time validation, not part of applying
-                        # migrations; ci-backend's check-migrations job runs them for every PR.
-                        # The multinode migration smoke and hogli's migrate already pass the
-                        # flag for the same reason.
+            - name: Install Playwright browsers
+              run: pnpm --filter=@posthog/playwright exec playwright install chromium --with-deps
 
-                        # Postgres migrations must run first — ClickHouse migration 0026
-                        # depends on the posthog_instancesetting table in Postgres.
-                        # On cache hit this is near no-op; on cache miss it's a full migrate.
-                        # Either way, any PR-added migrations get applied here.
-                        TIMEFORMAT='Django migrations: %3R seconds'
-                        time python manage.py migrate --noinput --skip-checks
+            - name: Build frontend and collect static files
+              env:
+                  NODE_OPTIONS: --max-old-space-size=4096
+              run: |
+                  pnpm --filter=@posthog/frontend... install --frozen-lockfile
+                  pnpm --filter=@posthog/frontend build:products
+                  pnpm --filter=@posthog/frontend build
 
-                        # Run Rust migrations for persons e2e test database
-                        PERSONS_DATABASE_URL="postgres://posthog:posthog@localhost:5432/posthog_persons_e2e_test"
-                        TIMEFORMAT='Persons database preparation: %3R seconds'
-                        time {
-                            sqlx database create -D "$PERSONS_DATABASE_URL"
-                            sqlx migrate run -D "$PERSONS_DATABASE_URL" --source rust/persons_migrations/
-                        }
+                  # The image-bitmap-data-url-worker-*.js.map files are already mirrored
+                  # into frontend/dist/ by copyRRWebWorkerFiles() in frontend/build.mjs
+                  # (see common/esbuilder/utils.mjs), which runs as part of the
+                  # `pnpm --filter=@posthog/frontend build` step above. No extra cp needed.
+                  # STATIC_COLLECTION skips startup side effects while migrations run.
+                  STATIC_COLLECTION=1 STATIC_PRECOMPRESS=0 python manage.py collectstatic --noinput
 
-                        # Cyclotron node DB — the plugins container runs the CDP rerun worker
-                        # (default capabilities), which requires CYCLOTRON_NODE_DATABASE_URL to point
-                        # at a real, migrated database or it throws on startup and the server exits.
-                        CYCLOTRON_NODE_DATABASE_URL="postgres://posthog:posthog@localhost:5432/cyclotron_node"
-                        TIMEFORMAT='Cyclotron database preparation: %3R seconds'
-                        time {
-                            sqlx database create -D "$CYCLOTRON_NODE_DATABASE_URL"
-                            sqlx migrate run -D "$CYCLOTRON_NODE_DATABASE_URL" --source rust/cyclotron-node-migrations/
-                        }
+            - name: Apply postgres and clickhouse migrations and setup dev
+              run: |
+                  # --skip-checks on each manage.py call below: the Django system-check
+                  # pass costs about 24s of wall clock per invocation here, and this step
+                  # runs three of them while the frontend build next door saturates every
+                  # core. The checks are development-time validation, not part of applying
+                  # migrations; ci-backend's check-migrations job runs them for every PR.
+                  # The multinode migration smoke and hogli's migrate already pass the
+                  # flag for the same reason.
 
-                        TIMEFORMAT='ClickHouse migrations: %3R seconds'
-                        time python manage.py migrate_clickhouse --skip-checks 2>&1
+                  # Postgres migrations must run first – ClickHouse migration 0026
+                  # depends on the posthog_instancesetting table in Postgres.
+                  # On cache hit this is near no-op; on cache miss it's a full migrate.
+                  # Either way, any PR-added migrations get applied here.
+                  TIMEFORMAT='Django migrations: %3R seconds'
+                  time python manage.py migrate --noinput --skip-checks
 
-                        # Person/group reads go through personhog (no ORM fallback), so the replica
-                        # and router must be running before setup_dev creates demo persons.
-                        TIMEFORMAT='Personhog startup: %3R seconds'
-                        time COMPOSE_FILE=docker-compose.dev.yml COMPOSE_PROFILES=ingestion bin/ci-wait-for-docker launch personhog-replica personhog-router
+                  # Run Rust migrations for persons e2e test database
+                  PERSONS_DATABASE_URL="postgres://posthog:posthog@localhost:5432/posthog_persons_e2e_test"
+                  TIMEFORMAT='Persons database preparation: %3R seconds'
+                  time {
+                      sqlx database create -D "$PERSONS_DATABASE_URL"
+                      sqlx migrate run -D "$PERSONS_DATABASE_URL" --source rust/persons_migrations/
+                  }
 
-                        TIMEFORMAT='Demo data setup: %3R seconds'
-                        time python manage.py setup_dev --skip-checks
+                  # Cyclotron node DB – the plugins container runs the CDP rerun worker
+                  # (default capabilities), which requires CYCLOTRON_NODE_DATABASE_URL to point
+                  # at a real, migrated database or it throws on startup and the server exits.
+                  CYCLOTRON_NODE_DATABASE_URL="postgres://posthog:posthog@localhost:5432/cyclotron_node"
+                  TIMEFORMAT='Cyclotron database preparation: %3R seconds'
+                  time {
+                      sqlx database create -D "$CYCLOTRON_NODE_DATABASE_URL"
+                      sqlx migrate run -D "$CYCLOTRON_NODE_DATABASE_URL" --source rust/cyclotron-node-migrations/
+                  }
 
-                  - name: Build frontend and collect static files
-                    run: |
-                        pnpm --filter=@posthog/frontend... install --frozen-lockfile
-                        pnpm --filter=@posthog/frontend build:products
-                        pnpm --filter=@posthog/frontend build
+                  TIMEFORMAT='ClickHouse migrations: %3R seconds'
+                  time python manage.py migrate_clickhouse --skip-checks 2>&1
 
-                        # The image-bitmap-data-url-worker-*.js.map files are already mirrored
-                        # into frontend/dist/ by copyRRWebWorkerFiles() in frontend/build.mjs
-                        # (see common/esbuilder/utils.mjs), which runs as part of the
-                        # `pnpm --filter=@posthog/frontend build` step above. No extra cp needed.
-                        # STATIC_COLLECTION skips startup side effects while migrations run.
-                        STATIC_COLLECTION=1 STATIC_PRECOMPRESS=0 python manage.py collectstatic --noinput
+                  # Person/group reads go through personhog (no ORM fallback), so the replica
+                  # and router must be running before setup_dev creates demo persons.
+                  TIMEFORMAT='Personhog startup: %3R seconds'
+                  time COMPOSE_FILE=docker-compose.dev.yml COMPOSE_PROFILES=ingestion bin/ci-wait-for-docker launch personhog-replica personhog-router
 
-                  - name: Install Playwright browsers
-                    run: pnpm --filter=@posthog/playwright exec playwright install chromium --with-deps
+                  TIMEFORMAT='Demo data setup: %3R seconds'
+                  time python manage.py setup_dev --skip-checks
 
             # WhiteNoise reads STATIC_ROOT once at startup, so collection must finish before Granian starts.
             - name: Source celery queues
@@ -1049,12 +1056,24 @@ jobs:
                     echo "POSTHOG_NODE_TAG=master" >> "$GITHUB_ENV"
                   fi
 
+            - name: Set up Docker Buildx for fork Node.js image
+              if: github.repository != 'PostHog/posthog'
+              uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+
             - name: Build Node.js container from the fork checkout
               if: github.repository != 'PostHog/posthog'
               run: |
                   # The upstream master image can require migrations that the fork does not have.
                   image="open-notion-node:ci"
-                  docker buildx build --load --tag "$image" --build-arg "COMMIT_HASH=$(git rev-parse HEAD)" -f Dockerfile.node .
+                  cache_to_args=()
+                  if [[ "${{ matrix.shard }}" == "1" ]]; then
+                      cache_to_args=(--cache-to "type=gha,mode=max,scope=open-notion-node")
+                  fi
+                  docker buildx build --load --tag "$image" \
+                      --cache-from "type=gha,scope=open-notion-node" \
+                      "${cache_to_args[@]}" \
+                      --build-arg "COMMIT_HASH=$(git rev-parse HEAD)" \
+                      -f Dockerfile.node .
                   echo "POSTHOG_NODE_IMAGE=$image" >> "$GITHUB_ENV"
 
             - name: Start PostHog web, Celery worker, Temporal worker & ingestion
@@ -1121,7 +1140,11 @@ jobs:
                   # Word-splitting is intentional: SELECT_SPECS is a space-separated list
                   # of controlled spec paths (from the area map + on-disk globs).
                   # shellcheck disable=SC2086
-                  pnpm --filter=@posthog/playwright exec playwright test $specs --workers="$PLAYWRIGHT_WORKERS" --update-snapshots
+                  shard_args=""
+                  if [[ "${PLAYWRIGHT_SHARD_TOTAL:-1}" -gt 1 ]]; then
+                      shard_args="--shard=${{ matrix.shard }}/${PLAYWRIGHT_SHARD_TOTAL}"
+                  fi
+                  pnpm --filter=@posthog/playwright exec playwright test $specs $shard_args --workers="$PLAYWRIGHT_WORKERS" --update-snapshots
                   rc=$?
                   echo "test_seconds=$(( $(date +%s) - start ))" >> "$GITHUB_OUTPUT"
                   exit "$rc"
@@ -1179,7 +1202,7 @@ jobs:
               if: always()
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
               with:
-                  name: playwright-test-results
+                  name: playwright-test-results${{ github.repository != 'PostHog/posthog' && format('-shard-{0}', matrix.shard) || '' }}
                   path: |
                       playwright/playwright-report/
                       playwright/playwright-report-attempt-*/
@@ -1196,7 +1219,7 @@ jobs:
               if: always()
               uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
               with:
-                  name: junit-results-playwright
+                  name: junit-results-playwright${{ github.repository != 'PostHog/posthog' && format('-shard-{0}', matrix.shard) || '' }}
                   path: playwright/junit-results.xml
                   if-no-files-found: ignore
 

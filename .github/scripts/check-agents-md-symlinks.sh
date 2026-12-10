@@ -6,7 +6,7 @@
 # before commit, not only on a fresh CI checkout.
 set -euo pipefail
 status=0
-tracked=" $(git ls-files '*AGENTS.md' '*CLAUDE.md' | tr '\n' ' ') "
+tracked=" $(git ls-files '*AGENTS.md' '*CLAUDE.md' ':!vendor/**' | tr '\n' ' ') "
 err() { echo "::error file=$1::$2"; status=1; }
 
 # Every tracked CLAUDE.md is a symlink (mode 120000) to its sibling AGENTS.md,
@@ -18,13 +18,13 @@ while read -r mode _ _ path; do
     elif [[ "$tracked" != *" $sibling "* ]]; then
         err "$path" "CLAUDE.md symlink has no tracked sibling AGENTS.md"
     fi
-done < <(git ls-files -s '*CLAUDE.md')
+done < <(git ls-files -s '*CLAUDE.md' ':!vendor/**')
 
 # Every tracked AGENTS.md has that sibling CLAUDE.md tracked alongside it.
 while read -r path; do
     sibling="${path%AGENTS.md}CLAUDE.md"
     [[ "$tracked" == *" $sibling "* ]] ||
         err "$path" "AGENTS.md needs a sibling CLAUDE.md symlink (ln -s AGENTS.md $sibling)"
-done < <(git ls-files '*AGENTS.md')
+done < <(git ls-files '*AGENTS.md' ':!vendor/**')
 
 exit $status
