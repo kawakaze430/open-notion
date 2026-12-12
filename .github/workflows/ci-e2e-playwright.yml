@@ -475,22 +475,20 @@ jobs:
     select-specs:
         name: Select affected E2E specs
         needs: [changes]
-        # Narrow the suite on any event of a ready (non-draft) internal PR: opened,
-        # reopened, synchronize, and ready_for_review all diff the same head against
-        # the same base, so they all select the same specs. workflow_dispatch and
-        # push to master skip this job, leaving empty outputs so the playwright job
-        # runs the FULL suite.
-        # `draft != true` also keeps the merge queue on the full suite: its
-        # trunk-merge/** PRs open as drafts, and that run is the gate for master, so
-        # a selection miss is caught there. The post-merge master run is full too.
-        # Fail-open is FULL, never skip: over-selection would silently drop coverage.
+        # Select on ready internal PRs and standalone master pushes. Manual runs
+        # (including the nightly audit), the merge queue and upstream master stay full.
+        # Missing history or a selector error always falls back to the full suite.
         if: |
             needs.changes.outputs.shouldRun == 'true'
-            && github.event_name == 'pull_request'
-            && github.event.pull_request.draft != true
-            && github.event.pull_request.head.repo.full_name == github.repository
+            && ((github.event_name == 'push' && github.repository == 'kawakaze430/open-notion')
+                || (github.event_name == 'pull_request'
+                    && github.event.pull_request.draft != true
+                    && github.event.pull_request.head.repo.full_name == github.repository))
         runs-on: ubuntu-24.04
         timeout-minutes: 5
+        permissions:
+            contents: read
+            actions: read
         outputs:
             mode: ${{ steps.classify.outputs.mode }}
             spec_files: ${{ steps.classify.outputs.spec_files }}
@@ -504,11 +502,11 @@ jobs:
             selection_reason_category: ${{ steps.classify.outputs.selection_reason_category }}
         steps:
             # Keep both complete spec roots so added and removed specs affect discovery.
-            # The selector still reads the script and map from the PR head.
+            # Read the script and map from the same commit as the tests.
             - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
               with:
-                  ref: ${{ github.event.pull_request.head.sha }}
-                  repository: ${{ github.event.pull_request.head.repo.full_name }}
+                  ref: ${{ github.event.pull_request.head.sha || github.sha }}
+                  repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
                   sparse-checkout-cone-mode: false
                   sparse-checkout: |
                       /tools/playwright_spec_selection.py
@@ -516,32 +514,53 @@ jobs:
                       /playwright/e2e/
                       /products/*/frontend/e2e/
 
+            - name: Find the last successful master push
+              if: github.event_name == 'push'
+              id: baseline
+              continue-on-error: true
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  # event.before would miss changes from a cancelled or failed run.
+                  sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci-e2e-playwright.yml/runs?branch=master&event=push&status=success&per_page=1" \
+                      --jq '.workflow_runs[0].head_sha // empty')
+                  echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
             - name: Run spec selector
               id: select
+              if: github.event_name != 'push' || steps.baseline.outputs.sha != ''
               # continue-on-error: a selector crash, a git failure, or a missing
               # script/map on an unrebased branch must NOT fail the job — the classify
               # step reads steps.select.outcome and falls open to a full run.
               continue-on-error: true
               env:
                   BASE_REF: ${{ github.event.pull_request.base.ref }}
-                  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+                  HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+                  PUSH_BASE: ${{ steps.baseline.outputs.sha }}
               shell: bash
               run: |
                   set -euo pipefail
-                  # Fetch the PR's history and the current tip of the base branch (scoped,
-                  # blobless, no tags), then diff origin/$BASE_REF...HEAD (3-dot = merge-base)
-                  # so master commits merged into the branch aren't counted as changes.
-                  # This runs before Python, so tag a fetch failure with its own detail —
-                  # otherwise classify sees only a failed step and reports an empty detail.
-                  if ! git fetch --no-tags --depth=1000 --filter=blob:none origin "$HEAD_SHA" \
-                      || ! git fetch --no-tags --depth=1000 --filter=blob:none origin "$BASE_REF:refs/remotes/origin/$BASE_REF"; then
+                  refs=("$HEAD_SHA")
+                  if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+                      refs+=("$BASE_REF:refs/remotes/origin/$BASE_REF")
+                  fi
+                  if ! git fetch --no-tags --depth=1000 --filter=blob:none origin "${refs[@]}"; then
                       echo "::warning::git fetch of base ref failed — full run"
                       echo "reason_detail=git_fetch_failed" >> "$GITHUB_OUTPUT"
                       exit 1
                   fi
+                  base="origin/$BASE_REF"
+                  if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+                      if [[ ! "$PUSH_BASE" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$PUSH_BASE" HEAD; then
+                          echo "::notice::No successful ancestor in available history — full run"
+                          echo "reason_detail=no_successful_ancestor" >> "$GITHUB_OUTPUT"
+                          exit 1
+                      fi
+                      base="$PUSH_BASE"
+                  fi
                   # A different PR-head selector can read files outside the sparse tree.
                   # Restore the full tree for older branches and selector changes.
-                  if ! git diff --quiet "origin/$BASE_REF" HEAD -- tools/playwright_spec_selection.py; then
+                  if ! git diff --quiet "$base" HEAD -- tools/playwright_spec_selection.py; then
                       git sparse-checkout disable
                   fi
                   if [ ! -f tools/playwright_spec_selection.py ] || [ ! -f tools/playwright_area_map.json ]; then
@@ -549,7 +568,7 @@ jobs:
                       exit 1
                   fi
                   python3 tools/playwright_spec_selection.py \
-                      --base-ref "origin/$BASE_REF" \
+                      --base-ref "$base" \
                       --summary-path "$GITHUB_STEP_SUMMARY" \
                       > /tmp/spec-selection.json
 
@@ -1010,7 +1029,8 @@ jobs:
                         time python manage.py setup_dev --skip-checks
 
                   - name: Build frontend and collect static files
-                    run: |
+                    if: github.repository == 'PostHog/posthog'
+                    run: &build-frontend |
                         pnpm --filter=@posthog/frontend... install --frozen-lockfile
                         pnpm --filter=@posthog/frontend build:products
                         pnpm --filter=@posthog/frontend build
@@ -1025,6 +1045,12 @@ jobs:
                   - name: Install Playwright browsers
                     run: pnpm --filter=@posthog/playwright exec playwright install chromium --with-deps
 
+            # The standard runner lost contact during the concurrent migration and
+            # esbuild peaks. Keep the same build but run it after migrations on forks.
+            - name: Build frontend and collect static files on fork
+              if: github.repository != 'PostHog/posthog'
+              run: *build-frontend
+
             # WhiteNoise reads STATIC_ROOT once at startup, so collection must finish before Granian starts.
             - name: Source celery queues
               run: |
@@ -1032,9 +1058,12 @@ jobs:
                   echo "CELERY_WORKER_QUEUES=$CELERY_WORKER_QUEUES" >> $GITHUB_ENV
 
             - name: Resolve Node.js container image tag
-              if: github.repository == 'PostHog/posthog'
               id: node-image
               run: |
+                  if [[ "$GITHUB_REPOSITORY" != PostHog/posthog ]]; then
+                    echo "POSTHOG_NODE_IMAGE=open-notion-node:ci" >> "$GITHUB_ENV"
+                    exit 0
+                  fi
                   # ci-nodejs-container.yml tags images as pr-<number> for PRs
                   if [ -n "${{ github.event.pull_request.number }}" ]; then
                     TAG="pr-${{ github.event.pull_request.number }}"
@@ -1049,13 +1078,25 @@ jobs:
                     echo "POSTHOG_NODE_TAG=master" >> "$GITHUB_ENV"
                   fi
 
+            - name: Set up Buildx for the local Node.js image
+              if: github.repository != 'PostHog/posthog'
+              uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+
+            # Keep migrations aligned with the checkout. Cache the intermediate
+            # pnpm and native addon layers too, and only write from trusted master.
             - name: Build Node.js container from the fork checkout
               if: github.repository != 'PostHog/posthog'
-              run: |
-                  # The upstream master image can require migrations that the fork does not have.
-                  image="open-notion-node:ci"
-                  docker buildx build --load --tag "$image" --build-arg "COMMIT_HASH=$(git rev-parse HEAD)" -f Dockerfile.node .
-                  echo "POSTHOG_NODE_IMAGE=$image" >> "$GITHUB_ENV"
+              uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+              env:
+                  DOCKER_BUILD_RECORD_UPLOAD: 'false'
+              with:
+                  context: .
+                  file: Dockerfile.node
+                  load: true
+                  tags: ${{ env.POSTHOG_NODE_IMAGE }}
+                  build-args: COMMIT_HASH=${{ github.event.pull_request.head.sha || github.sha }}
+                  cache-from: type=gha,scope=playwright-node
+                  cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && 'type=gha,scope=playwright-node,mode=max,ignore-error=true' || '' }}
 
             - name: Start PostHog web, Celery worker, Temporal worker & ingestion
               run: |

@@ -37,7 +37,8 @@ export class NotebookPage {
     async createNew(name?: string): Promise<void> {
         await this.goToScene()
         await this.newNotebookButton.click()
-        await expect(this.editor).toBeVisible({ timeout: 10000 })
+        // The editor bundle is lazy-loaded. Use the suite's longer CI timeout for a cold load.
+        await expect(this.editor).toBeVisible()
         await this.page.waitForURL(/\/notebooks\/(?!new)/, { timeout: 15000 })
 
         if (name) {

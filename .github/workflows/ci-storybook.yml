@@ -47,6 +47,8 @@ on:
             - '.github/actions/pnpm-install/**'
             - '.github/actions/paths-filter/**'
             - '.github/workflows/ci-storybook.yml'
+            # Playwright specs match the product TypeScript globs but aren't Storybook inputs.
+            - '!products/*/frontend/e2e/**/*.spec.ts'
     workflow_dispatch:
     schedule:
         # Nightly webkit and firefox run against master. It runs before the 04:00 UTC timing

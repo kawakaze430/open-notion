@@ -3,6 +3,7 @@ import { PlaywrightWorkspaceSetupResult, expect, test } from '@playwright-utils/
 import { Locator, Page } from '@playwright/test'
 
 import { billingJson } from '~/mocks/fixtures/_billing'
+import type { AppContext } from '~/types'
 
 /**
  * The usage and spend pages, with billing's answers mocked in the browser.
@@ -201,9 +202,24 @@ test.describe('Billing usage and spend', () => {
     })
 
     test.beforeEach(async ({ page, playwrightSetup }) => {
-        // The pages read the organization billing API only where its flag is on. These cases mock
-        // that API, so they turn the flag on rather than take it from the environment.
-        await mockFeatureFlags(page, { 'organization-billing-api': true })
+        const flag = 'organization-billing-api'
+        await mockFeatureFlags(page, { [flag]: true })
+        // With capture opted out the SDK never requests flags. Seed the same flag in the
+        // server-rendered context before the first read, preserving the other instance flags.
+        await page.addInitScript((key) => {
+            let context: AppContext | undefined
+            Object.defineProperty(window, 'POSTHOG_APP_CONTEXT', {
+                configurable: true,
+                get: () => context,
+                set(value: AppContext) {
+                    const flags = value.persisted_feature_flags ?? []
+                    value.persisted_feature_flags = Array.isArray(flags)
+                        ? [...new Set([...flags, key])]
+                        : { ...flags, [key]: true }
+                    context = value
+                },
+            })
+        }, flag)
         await playwrightSetup.login(page, workspace)
     })
 

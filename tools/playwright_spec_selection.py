@@ -5,17 +5,16 @@
 # ///
 """Affected-only Playwright E2E spec selection.
 
-Maps a PR's changed files to the Playwright specs they could affect, so CI can
-run a subset on incremental `synchronize` pushes to ready PRs instead of the
-full suite. Wired into `.github/workflows/ci-e2e-playwright.yml`; the map lives
-in `tools/playwright_area_map.json`.
+Maps changed files to the Playwright specs they could affect. Ready PRs use
+the merge base. Open Notion master pushes use the last successful push so
+changes from superseded runs stay covered. The workflow lives in
+`.github/workflows/ci-e2e-playwright.yml` and the map in `tools/playwright_area_map.json`.
 
 Trust model (deliberately different from the backend snob selector, which
 skips): this selector is FAIL-CLOSED per file — any changed file not explicitly
 mapped forces the FULL suite — and the workflow falls open to the full suite on
 any selector error. Over-selection silently drops coverage, so the only safe
-default is "run everything". A selection miss that slips through is caught by
-the post-merge full run on master (the backstop).
+default is "run everything". The nightly audit runs the full suite.
 
 Three carve-outs soften fail-closed. The first two apply where the full suite
 provably adds nothing; the third is a deliberate trust trade:
@@ -415,7 +414,7 @@ def write_summary(summary_path: Path, result: dict) -> None:
         reason = result["full_run_reasons"][0] if result["full_run_reasons"] else "unknown"
         lines.append(f"**Full run** — {reason}")
     lines.append("")
-    lines.append("> A selection miss is caught by the post-merge full run on master (the backstop).")
+    lines.append("> The nightly audit and manual Playwright runs always cover the full suite.")
     lines.append("")
     with summary_path.open("a") as fh:
         fh.write("\n".join(lines) + "\n")

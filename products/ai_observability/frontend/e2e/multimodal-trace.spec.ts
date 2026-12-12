@@ -97,6 +97,17 @@ test.describe('AI observability multimodal trace', () => {
             await page.goto(`/ai-observability/traces/${traceId}`)
 
             const image = page.locator('[data-attr="ai-message-image"]').first()
+            // If the first node read hits the normalizer's deadline, the trace shows raw input
+            // instead of messages. Refetch that trace once. A persistent fallback must still fail.
+            const rawInput = page
+                .locator('section')
+                .filter({ has: page.getByRole('heading', { name: 'Input', exact: true }) })
+                .getByTestId('trace-view-io-pretty')
+                .first()
+            await expect(image.or(rawInput).first()).toBeVisible()
+            if (await rawInput.isVisible()) {
+                await page.reload()
+            }
             await expect(image).toBeVisible()
 
             // naturalWidth is only non-zero once the browser decoded the bytes, so this proves the
