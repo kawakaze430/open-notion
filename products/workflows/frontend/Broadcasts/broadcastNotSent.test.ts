@@ -12,6 +12,8 @@ describe('broadcastNotSent', () => {
     let statusCounts: [string, number][]
 
     beforeEach(() => {
+        // Keep the November run inside the 30-day retention window and the January run outside it.
+        jest.useFakeTimers({ now: new Date('2026-11-12T16:00:00Z') })
         initKeaTests()
         queries = []
         statusCounts = [
@@ -40,6 +42,7 @@ describe('broadcastNotSent', () => {
     })
 
     afterEach(() => {
+        jest.useRealTimers()
         jest.restoreAllMocks()
     })
 

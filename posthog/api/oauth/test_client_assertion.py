@@ -42,11 +42,10 @@ HMAC_SECRET = secrets.token_bytes(32)
 
 
 def _rsa_key():
-    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    return rsa.generate_private_key(public_exponent=65537, key_size=3072)
 
 
-# Generated once for the module: RSA-2048 keygen is ~100ms, and no test mutates a key, so
-# building one per test method would add seconds to the suite for nothing.
+# No test mutates these keys, so generate each expensive RSA key once per module.
 KEY = _rsa_key()
 OTHER_KEY = _rsa_key()
 
@@ -166,12 +165,12 @@ class TestClientAssertion(BaseTest):
             verify_client_assertion(self.app, _hmac_signed(self._claims(), header_alg))
 
     def test_private_jwks_key_never_verifies(self):
-        private_key = ec.generate_private_key(ec.SECP256R1())
+        private_key = ec.generate_private_key(ec.SECP384R1())
         jwk = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(private_key))
-        jwk.update({"kid": KID, "alg": "ES256"})
+        jwk.update({"kid": KID, "alg": "ES384"})
         self.jwks = {"keys": [jwk]}
         with self.assertRaisesMessage(ClientAssertionError, "must be an RSA or EC public key"):
-            self._verify(self._assertion(key=private_key, algorithm="ES256"))
+            self._verify(self._assertion(key=private_key, algorithm="ES384"))
 
     def test_unsigned_assertion_is_rejected(self):
         # nosemgrep: python.jwt.security.jwt-none-alg.jwt-python-none-alg (forging an alg=none token is the point: this asserts verify_client_assertion refuses it)

@@ -344,7 +344,7 @@ class TestOAuthDeviceGrant(APIBaseTest):
 
     def test_a_private_key_jwt_client_logs_in(self) -> None:
         client_id = "signing-device-client"
-        private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        private_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
         OAuthApplication.objects.create(
             name="signing device client",
             client_id=client_id,
@@ -401,7 +401,7 @@ class TestOAuthDeviceGrant(APIBaseTest):
         )
         forged = jwt.encode(
             {"iss": "signing-device-client", "sub": "signing-device-client", "jti": "forged"},
-            rsa.generate_private_key(public_exponent=65537, key_size=2048),
+            rsa.generate_private_key(public_exponent=65537, key_size=3072),
             algorithm="RS256",
         )
         body = {

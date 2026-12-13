@@ -1187,7 +1187,7 @@ class TestOAuthAPI(APIBaseTest):
         client_type: str = OAuthApplication.CLIENT_CONFIDENTIAL,
     ) -> tuple[OAuthApplication, OAuthGrant, rsa.RSAPrivateKey]:
         cimd_url = "https://partner.example.com/oauth/client-metadata"
-        private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        private_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
         app = OAuthApplication.objects.create(
             name="Private Key JWT CIMD Client",
             client_id=cimd_url if is_cimd_client else "pkjwt-non-cimd-client-id",
@@ -1417,7 +1417,7 @@ class TestOAuthAPI(APIBaseTest):
         # by presenting nothing at all.
         app, grant, private_key = self._create_private_key_jwt_app_and_grant(client_type=OAuthApplication.CLIENT_PUBLIC)
         _, jwks = self._signed_assertion_and_jwks(app, private_key)
-        attacker_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        attacker_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
         forged_assertion, _attacker_jwks = self._signed_assertion_and_jwks(app, attacker_key)
 
         with patch(
@@ -1454,7 +1454,7 @@ class TestOAuthAPI(APIBaseTest):
         # client could have succeeded by sending no credential at all.
         app, grant, private_key = self._create_private_key_jwt_app_and_grant()
         _, jwks = self._signed_assertion_and_jwks(app, private_key)
-        attacker_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        attacker_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
         forged_assertion, _attacker_jwks = self._signed_assertion_and_jwks(app, attacker_key)
 
         with patch(
