@@ -147,6 +147,7 @@ urlpatterns = [
     opt_slash_path("_stats", stats),
     opt_slash_path("_preflight", preflight_check),
     opt_slash_path(r"(?:project/\d+/)?_app_context", app_context),
+    re_path(r"^api/v2/open_notion/clickhouse-s3-cold-storage-tiering(?:/|$)", include("core.clickhouse.urls")),
     # ee
     *ee_urlpatterns,
     path("scim/v2/<str:scim_slug>/Users", csrf_exempt(scim_views.SCIMUsersView.as_view()), name="scim_users"),
