@@ -147,6 +147,7 @@ urlpatterns = [
     opt_slash_path("_stats", stats),
     opt_slash_path("_preflight", preflight_check),
     opt_slash_path(r"(?:project/\d+/)?_app_context", app_context),
+    # nosemgrep: api-route-path-underscore
     re_path(r"^api/v2/open_notion/clickhouse-s3-cold-storage-tiering(?:/|$)", include("core.clickhouse.urls")),
     # ee
     *ee_urlpatterns,
