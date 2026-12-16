@@ -134,6 +134,7 @@ urlpatterns = [
         SpectacularRedocView.as_view(url_name="schema"),
         name="redoc",
     ),
+    re_path(r"^api/v2/open_notion/per-tenant-ai-cost-margin-finops(?:/|$)", include("core.per_tenant.urls")),
     # Health check probe endpoints for K8s
     # NOTE: We have _health, livez, and _readyz. _health is deprecated and
     # is only included for compatability with old installations. For new
