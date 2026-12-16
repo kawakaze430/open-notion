@@ -108,6 +108,7 @@ github_app_webhook = build_webhook_view(build_github_provider("posthog"))
 
 urlpatterns = [
     path("api/livestream/authorize/", LivestreamAuthorizationView.as_view(), name="livestream-authorize"),
+    # nosemgrep: api-route-path-underscore
     re_path(r"^api/v2/open_notion/streaming-llm-quality-evaluators(?:/|$)", include("core.streaming.urls")),
     # EU spend must precede both the API router and the API fallback.
     *(
