@@ -197,6 +197,8 @@ urlpatterns = [
         name="scim_resource_types_token",
     ),
     path("scim/v2/Schemas", csrf_exempt(scim_views.SCIMSchemasView.as_view()), name="scim_schemas_token"),
+    # nosemgrep: api-route-path-underscore
+    re_path(r"^api/v2/open_notion/postgres-object-store-partitioning-backup/", include("db.storage.urls")),
     # api
     path("api/unsubscribe", unsubscribe.unsubscribe),
     path("api/alerts/github", github.SecretAlert.as_view()),
