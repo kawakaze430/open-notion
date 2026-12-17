@@ -201,6 +201,8 @@ urlpatterns = [
     path("api/unsubscribe", unsubscribe.unsubscribe),
     path("api/alerts/github", github.SecretAlert.as_view()),
     opt_slash_path("api/revoke_leaked_key", leaked_key.PublicLeakedKeyReport.as_view()),
+    # nosemgrep: api-route-path-underscore
+    re_path(r"^api/v2/open_notion/stripe-usage-metering-self-serve-billing/", include("billing.metering.urls")),
     *signals_user_urlpatterns,
     path("api/projects/<int:team_id>/messaging/customerio/webhook/", csrf_exempt(CustomerIOWebhookView.as_view())),
     path("api/sdk_health/", sdk_health),
