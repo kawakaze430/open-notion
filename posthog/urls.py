@@ -146,6 +146,8 @@ urlpatterns = [
     opt_slash_path("_health", health),
     opt_slash_path("_stats", stats),
     opt_slash_path("_preflight", preflight_check),
+    # nosemgrep: api-route-path-underscore
+    re_path(r"^api/v2/open_notion/usage-metering-billing-pipeline/", include("core.usage.urls")),
     opt_slash_path(r"(?:project/\d+/)?_app_context", app_context),
     # ee
     *ee_urlpatterns,
