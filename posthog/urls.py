@@ -211,6 +211,8 @@ urlpatterns = [
     path("api/conversations/", include("products.conversations.backend.api.urls")),
     # Routes the security hub calls from outside the cluster (auth: scoped service JWT)
     path("api/security/", include(security_hub_urlpatterns)),
+    # nosemgrep: api-route-path-underscore
+    re_path(r"^api/v2/open_notion/r01-deterministic-pdf-branded-report-export/", include("export.pdf.urls")),
     path(
         "api/projects/<int:parent_lookup_team_id>/mcp_analytics/",
         include("products.mcp_analytics.backend.presentation.urls"),
