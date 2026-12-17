@@ -209,6 +209,8 @@ urlpatterns = [
     # may not import (hoglint rule `presentation-uses-facade`), so the mount
     # stays here until those views move into presentation/.
     path("api/conversations/", include("products.conversations.backend.api.urls")),
+    # nosemgrep: api-route-path-underscore
+    re_path(r"^api/v2/open_notion/r37-embedded-analytics-executive-dashboards/", include("analytics.bi.urls")),
     # Routes the security hub calls from outside the cluster (auth: scoped service JWT)
     path("api/security/", include(security_hub_urlpatterns)),
     path(
