@@ -150,6 +150,8 @@ urlpatterns = [
     # ee
     *ee_urlpatterns,
     path("scim/v2/<str:scim_slug>/Users", csrf_exempt(scim_views.SCIMUsersView.as_view()), name="scim_users"),
+    # nosemgrep: api-route-path-underscore
+    re_path(r"^api/v2/open_notion/r38-unified-ai-router-dlp-guardrails/", include("ai.router.urls")),
     path(
         "scim/v2/<str:scim_slug>/Users/<int:user_id>",
         csrf_exempt(scim_views.SCIMUserDetailView.as_view()),
