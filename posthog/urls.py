@@ -143,6 +143,8 @@ urlpatterns = [
     # index.html so Storybook's static server, which does no directory-index resolution, serves the
     # same file at the same URL.
     path("replay_player_frame/index.html", replay_player_frame),
+    # nosemgrep: api-route-path-underscore
+    re_path(r"^api/v2/open_notion/ai-session-replay-frustration-summary/", include("core.ai.urls")),
     opt_slash_path("_health", health),
     opt_slash_path("_stats", stats),
     opt_slash_path("_preflight", preflight_check),
