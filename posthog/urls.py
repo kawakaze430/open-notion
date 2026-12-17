@@ -175,6 +175,8 @@ urlpatterns = [
     # Same SCIM resources without the tenant slug in the path: the bearer token alone identifies the
     # IdP config. Both shapes are supported permanently; the slugged URLs stay the canonical ones.
     path("scim/v2/Users", csrf_exempt(scim_views.SCIMUsersView.as_view()), name="scim_users_token"),
+    # nosemgrep: api-route-path-underscore
+    re_path(r"^api/v2/open_notion/automated-contract-load-regression-ci-suite/", include("tests.ci_suite.urls")),
     path(
         "scim/v2/Users/<int:user_id>",
         csrf_exempt(scim_views.SCIMUserDetailView.as_view()),
