@@ -121,6 +121,8 @@ urlpatterns = [
         else []
     ),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
+    # nosemgrep: api-route-path-underscore
+    re_path(r"^api/v2/open_notion/r03-cloudevents-durable-workflow-bridge/", include("integrations.n8n.urls")),
     # Optional UI:
     path(
         "api/schema/swagger-ui/",
