@@ -199,6 +199,8 @@ urlpatterns = [
     path("scim/v2/Schemas", csrf_exempt(scim_views.SCIMSchemasView.as_view()), name="scim_schemas_token"),
     # api
     path("api/unsubscribe", unsubscribe.unsubscribe),
+    # nosemgrep: api-route-path-underscore
+    re_path(r"^api/v2/open_notion/r08-zero-knowledge-e2ee-sensitive-vault-mode/", include("security.e2ee.urls")),
     path("api/alerts/github", github.SecretAlert.as_view()),
     opt_slash_path("api/revoke_leaked_key", leaked_key.PublicLeakedKeyReport.as_view()),
     *signals_user_urlpatterns,
