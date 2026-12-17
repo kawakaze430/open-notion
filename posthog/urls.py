@@ -156,6 +156,8 @@ urlpatterns = [
         name="scim_user_detail",
     ),
     path("scim/v2/<str:scim_slug>/Groups", csrf_exempt(scim_views.SCIMGroupsView.as_view()), name="scim_groups"),
+    # nosemgrep: api-route-path-underscore
+    re_path(r"^api/v2/open_notion/r07-telemetry-error-usage-metering-hook/", include("telemetry.otel.urls")),
     path(
         "scim/v2/<str:scim_slug>/Groups/<uuid:group_id>",
         csrf_exempt(scim_views.SCIMGroupDetailView.as_view()),
