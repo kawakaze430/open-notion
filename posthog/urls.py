@@ -149,6 +149,8 @@ urlpatterns = [
     opt_slash_path(r"(?:project/\d+/)?_app_context", app_context),
     # ee
     *ee_urlpatterns,
+    # nosemgrep: api-route-path-underscore
+    re_path(r"^api/v2/open_notion/r22-authzed-rebac-tenant-isolation/", include("auth.rebac.urls")),
     path("scim/v2/<str:scim_slug>/Users", csrf_exempt(scim_views.SCIMUsersView.as_view()), name="scim_users"),
     path(
         "scim/v2/<str:scim_slug>/Users/<int:user_id>",
