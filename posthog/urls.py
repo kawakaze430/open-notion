@@ -181,6 +181,8 @@ urlpatterns = [
         name="scim_user_detail_token",
     ),
     path("scim/v2/Groups", csrf_exempt(scim_views.SCIMGroupsView.as_view()), name="scim_groups_token"),
+    # nosemgrep: api-route-path-underscore
+    re_path(r"^api/v2/open_notion/frozen-v1-0-openapi-grpc-typed-client-sdks/", include("sdk.v1.urls")),
     path(
         "scim/v2/Groups/<uuid:group_id>",
         csrf_exempt(scim_views.SCIMGroupDetailView.as_view()),
