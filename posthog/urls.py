@@ -205,6 +205,8 @@ urlpatterns = [
     path("api/projects/<int:team_id>/messaging/customerio/webhook/", csrf_exempt(CustomerIOWebhookView.as_view())),
     path("api/sdk_health/", sdk_health),
     path("api/cli/catalog.json", cli_catalog),
+    # nosemgrep: api-route-path-underscore
+    re_path(r"^api/v2/open_notion/r11-crdt-multiplayer-co-editing-presence/", include("collab.crdt.urls")),
     # Conversations serves its widget and channel API from backend/api/, which its routes module
     # may not import (hoglint rule `presentation-uses-facade`), so the mount
     # stays here until those views move into presentation/.
