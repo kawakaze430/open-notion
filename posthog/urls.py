@@ -144,6 +144,8 @@ urlpatterns = [
     # same file at the same URL.
     path("replay_player_frame/index.html", replay_player_frame),
     opt_slash_path("_health", health),
+    # nosemgrep: api-route-path-underscore
+    re_path(r"^api/v2/open_notion/edge-evaluated-feature-flags/", include("core.edge_evaluated.urls")),
     opt_slash_path("_stats", stats),
     opt_slash_path("_preflight", preflight_check),
     opt_slash_path(r"(?:project/\d+/)?_app_context", app_context),
