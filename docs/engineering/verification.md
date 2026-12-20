@@ -1,0 +1,8 @@
+# Engineering Verification Standards (open-notion)
+
+Every production feature batch MUST satisfy all 4 layers at 100% completion before commit:
+
+1. **Layer 1 — Real Persistence**: Normalized Django ORM models + PostgreSQL DDL SQL migrations (`CREATE TABLE IF NOT EXISTS`, composite `tenant_id` indexes, `version` column) + live ORM repositories. Zero volatile in-memory Map/dict/array runtime adapters inside production API routes.
+2. **Layer 2 — Complete Domain Logic & Real Crypto**: Real `cryptography` / `hashlib` / `hmac` (`HMAC-SHA256`, `AES-256-GCM`, `SHA-256`, `hmac.compare_digest`). Zero FNV-1a/MD5/toy hashes. Per-tenant isolation, sliding-window circuit breakers (5 fails / 30s), token-bucket rate limiters (429), `Idempotency-Key` deduplication (409 on payload mismatch), optimistic locking (`expected_version` -> 409), immutable usage ledgers, and cascading deletes.
+3. **Layer 3 — Fail-Closed Server-Side Auth & Validated REST Routes**: All routes authenticate via `posthog/open_notion_core/auth_guard.py` (DB SHA-256 API key lookup, validated `OPEN_NOTION_SIGNING_SECRET` HMAC bearer token + DB membership, or Django session + DB membership). Spoofable client headers (`x-tenant-id`, `x-actor-id`, `x-actor-roles`, `x-actor-permissions`, `x-user-id`, `x-org-id`) are strictly rejected with HTTP 400. Every response carries `Cache-Control: no-store`.
+4. **Layer 4 — Mounted Interactive UI & Regression Gate**: Interactive CRUD React/TypeScript UI mounted in `frontend/src/scenes/open_notion/` plus positive & negative regression tests generating a JSON report validated by `node scripts/ci/verify-pr-evidence.mjs --test-report <report.json>` (0 failed, 0 skipped).

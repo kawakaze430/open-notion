@@ -47,3 +47,6 @@ We strive to keep our [roadmap](https://posthog.com/roadmap) up-to-date, while o
 As a rule of thumb - if you wanna work on a specific feature that fits with helping developers understand product usage and/or extending PostHog to ingest more of their customer's data, we'll generally like it.
 
 If you are at all unsure, just raise an issue to discuss it first, and we'll attempt to respond very quickly.
+
+## open-notion Verification Gate
+Before opening a PR, run `ruff format --check`, `ruff check`, `mypy`, `pytest` (emitting JSON report), and `node scripts/ci/verify-pr-evidence.mjs --test-report <report.json>`.

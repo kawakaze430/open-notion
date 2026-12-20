@@ -1,0 +1,1 @@
+"""Isolated per-feature package."""

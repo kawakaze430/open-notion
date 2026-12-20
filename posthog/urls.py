@@ -469,4 +469,6 @@ urlpatterns = [
     re_path(r"^oauth/callback", home),
     opt_slash_path("device", device_approval_page),
     re_path(r"^.*", home_with_region_redirect),
+    # open-notion isolated feature URL registry (auto-discovers present f01..f80 routes)
+    re_path(r"^", include("posthog.open_notion_core.feature_urls_registry")),  # nosemgrep: api-route-path-underscore
 ]

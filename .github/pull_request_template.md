@@ -122,3 +122,11 @@
 - Do NOT claim manual testing you haven't done.
 - Shape and style: invoke the `/writing-pr-descriptions` skill before writing this body. In short: lead Problem with who is affected and what is wrong for them, taken from a source and true under any solution, then lead Changes with the effect a person sees rather than the code path behind it. Make the body stand alone for a reader who opens no files, aim for 150 words, link evidence rather than asserting what CI already reports, then hold what's left to one fact per bullet in under 25 words. A body that got longer as bullets was not cut.
 -->
+
+## open-notion 4-Layer Production Checklist
+- [ ] Layer 1: Django ORM models + PostgreSQL `CREATE TABLE IF NOT EXISTS` SQL migration + live ORM repositories (zero in-memory adapters)
+- [ ] Layer 2: Real cryptography (`SHA-256`/`HMAC-SHA256`/`AES-256-GCM`) + full domain invariants
+- [ ] Layer 3: Centralized fail-closed auth (`posthog/open_notion_core/auth_guard.py`) + validated REST routes + roadmap slug alias
+- [ ] Layer 4: Mounted interactive React/TS CRUD UI + positive/negative regression tests (0 failed, 0 skipped)
+- [ ] `node scripts/ci/verify-pr-evidence.mjs --test-report <report.json>` PASSED
+- [ ] References `Part of #2` or `Part of #3` (NEVER `Closes #2` / `Fixes #2`)
