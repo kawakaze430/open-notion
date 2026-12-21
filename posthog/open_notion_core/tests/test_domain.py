@@ -55,6 +55,31 @@ def test_rebac_scope_and_enumeration() -> None:
         assert result["cross_tenant_violation"] and not result["allowed"]
 
 
+@pytest.mark.parametrize("operation", ["check_permission", "expand_permission_tree", "lookup_resources"])
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        None,
+        {"object": "t:report", "subject": "t:bob", "relation": ["blocked"]},
+        {"object": "t:report", "subject": "t:bob", "relation": " "},
+    ],
+)
+def test_malformed_edge_invalidates_the_whole_graph(operation: str, invalid: object) -> None:
+    result, checksum = evaluate_rebac_graph(
+        tenant_id="t",
+        subject="t:bob",
+        resource="t:report",
+        relation="owner",
+        operation=operation,
+        tuples=[{"object": "t:report", "subject": "t:bob", "relation": "owner"}, invalid],
+    )
+    assert result["allowed"] is False
+    assert result["accessible_resources"] == []
+    assert result["permission_tree"] is None
+    assert result["cloudevent"]["data"]["allowed"] is False
+    assert result["cloudevent"]["data"]["audit_checksum"] == checksum
+
+
 @pytest.mark.parametrize(
     ("value", "valid"),
     [

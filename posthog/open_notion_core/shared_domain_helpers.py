@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 from collections import deque
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Sequence
+from typing import Any, TypeGuard
 
 from posthog.dataclasses import frozen
 from posthog.open_notion_core.auth_guard import sha256_hex
@@ -32,16 +32,20 @@ def _belongs_to_tenant(entity: str, tenant_id: str) -> bool:
     return prefix == tenant_id
 
 
-def _build_adj(tuples: list[dict[str, Any]]) -> dict[str, list[RelationEdge]]:
+def _valid_edge_field(value: object) -> TypeGuard[str]:
+    return isinstance(value, str) and bool(value) and value == value.strip()
+
+
+def _build_adj(tuples: Sequence[object]) -> dict[str, list[RelationEdge]] | None:
+    """Reject the entire graph if a malformed edge could hide a denial."""
     adj: dict[str, list[RelationEdge]] = {}
     for t in tuples:
         if not isinstance(t, dict):
-            continue
-        obj = str(t.get("object") or "").strip()
-        rel = str(t.get("relation") or "").strip()
-        subj = str(t.get("subject") or "").strip()
-        if obj and rel and subj:
-            adj.setdefault(obj, []).append(RelationEdge(relation=rel, subject=subj))
+            return None
+        obj, rel, subj = t.get("object"), t.get("relation"), t.get("subject")
+        if not (_valid_edge_field(obj) and _valid_edge_field(rel) and _valid_edge_field(subj)):
+            return None
+        adj.setdefault(obj, []).append(RelationEdge(relation=rel, subject=subj))
     return adj
 
 
@@ -189,7 +193,7 @@ def evaluate_rebac_graph(
     subject: str,
     relation: str,
     resource: str,
-    tuples: list[dict[str, Any]],
+    tuples: Sequence[object],
     operation: str = "check_permission",
     rewrites: dict[str, Any] | None = None,
     fallback_used: bool = False,
@@ -208,7 +212,7 @@ def evaluate_rebac_graph(
         )
     )
 
-    adj = _build_adj(tuples) if not cross_tenant_violation else {}
+    adj = _build_adj(tuples) if not cross_tenant_violation else None
     rewrite_map = rewrites if isinstance(rewrites, dict) else {}
 
     allowed = False
@@ -216,7 +220,7 @@ def evaluate_rebac_graph(
     permission_tree: dict[str, Any] | None = None
     accessible_resources: list[str] = []
 
-    if not cross_tenant_violation:
+    if adj is not None:
         if operation == "check_permission":
             allowed, resolution_path = _check_with_rewrites(
                 adj, rewrite_map, subject=subject, relation=relation, resource=resource
