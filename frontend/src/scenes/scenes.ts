@@ -167,6 +167,7 @@ export const sceneConfigurations: Record<Scene | string, SceneConfig> = {
         activityScope: ActivityScope.HOG_FUNCTION,
         iconType: 'data_pipeline',
     },
+    [Scene.OpenNotionControlPlane]: { projectBased: true, name: 'Usage reports' },
     [Scene.DebugHog]: { projectBased: true, name: 'Hog Repl' },
     [Scene.ProjectFiles]: { projectBased: true, name: 'Files', layout: 'app-full-scene-height' },
     [Scene.DebugQuery]: { projectBased: true },
@@ -652,6 +653,7 @@ const redirectPipeline = (id: string, fallbackUrl: string): string => {
 // NOTE: These redirects will fully replace the URL. If you want to keep support for query and hash params then you should use a function (not string) redirect
 // NOTE: If you need a query param to be automatically forwarded to the redirect URL, add it to the forwardedRedirectQueryParams array
 export const forwardedRedirectQueryParams: string[] = ['modal']
+
 export const redirects: Record<
     string,
     string | ((params: Params, searchParams: Params, hashParams: Params) => string)
@@ -968,6 +970,7 @@ export const routes: Record<string, [Scene | string, string]> = {
     [urls.integration(':slug')]: [Scene.IntegrationsLanding, 'integrationsLanding'],
     [urls.stripeConfirmInstall()]: [Scene.StripeConfirmInstall, 'stripeConfirmInstall'],
     [urls.debugQuery()]: [Scene.DebugQuery, 'debugQuery'],
+    [urls.openNotionControlPlane()]: [Scene.OpenNotionControlPlane, 'openNotionControlPlane'],
     [urls.debugHog()]: [Scene.DebugHog, 'debugHog'],
     [urls.terminal()]: [Scene.Terminal, 'terminal'],
     [urls.projectFiles()]: [Scene.ProjectFiles, 'projectFiles'],

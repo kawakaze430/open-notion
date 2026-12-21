@@ -45,6 +45,7 @@ export interface AnalyticsListUrlParams {
 }
 
 export const urls = {
+    openNotionControlPlane: (): string => '/open-notion',
     ...productUrls,
     absolute: (path = ''): string => new URL(path, window.location.origin).href,
     default: (): string => '/',

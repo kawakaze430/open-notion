@@ -1,0 +1,91 @@
+name: Open Notion verification
+
+on:
+    pull_request:
+        branches: [master, prod/foundation-80pr]
+    push:
+        branches: [master]
+
+permissions:
+    contents: read
+
+concurrency:
+    group: open-notion-verification-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+    lint-typecheck-and-unit:
+        name: Lint, Typecheck & Regression Suite
+        runs-on: ubuntu-24.04
+        timeout-minutes: 30
+        services:
+            postgres:
+                image: postgres:15
+                env:
+                    POSTGRES_PASSWORD: postgres
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd pg_isready
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            PGHOST: localhost
+            PGUSER: postgres
+            PGPASSWORD: postgres
+            DJANGO_SETTINGS_MODULE: posthog.open_notion_core.tests.settings
+        steps:
+            - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+              with:
+                  node-version-file: .nvmrc
+            - uses: ./.github/actions/setup-uv
+            - name: Install locked dependencies
+              run: |
+                  uv sync --frozen --dev
+                  echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+            - name: Check formatting, lint, types and migration drift
+              run: |
+                  ruff format --check posthog/open_notion_core scripts/ci/test_verify_pr_evidence.py
+                  ruff check posthog/open_notion_core scripts/ci/test_verify_pr_evidence.py
+                  mypy --config-file ci/mypy-open-notion.ini posthog/open_notion_core
+                  python -m django makemigrations open_notion_core --check --dry-run
+            - name: Test migrated PostgreSQL and evidence gate
+              run: |
+                  python -m pytest -c ci/pytest-open-notion.ini --confcutdir=posthog/open_notion_core -q posthog/open_notion_core/tests scripts/ci/test_verify_pr_evidence.py --junitxml=results.xml --cov=posthog.open_notion_core --cov-fail-under=85
+                  python posthog/open_notion_core/tests/report.py results.xml > open-notion-test-report.json
+            - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+              with:
+                  name: open-notion-test-report
+                  path: open-notion-test-report.json
+                  if-no-files-found: error
+                  retention-days: 7
+
+    pr-evidence-gate:
+        name: Fail-Closed PR Evidence & Diff Gate
+        needs: lint-typecheck-and-unit
+        runs-on: ubuntu-24.04
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+              with:
+                  fetch-depth: 0
+                  filter: blob:none
+            - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+              with:
+                  node-version-file: .nvmrc
+            - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+              with:
+                  name: open-notion-test-report
+            - name: Verify the actual head, commits and PR text
+              env:
+                  BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+                  HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+              run: |
+                  git diff --no-ext-diff "$BASE...$HEAD" > pr.diff
+                  git log --format=%B "$BASE..$HEAD" > commits.txt
+                  test -s commits.txt
+                  node scripts/ci/verify-pr-evidence.mjs --test-report open-notion-test-report.json --diff pr.diff --commits commits.txt --event "$GITHUB_EVENT_PATH"

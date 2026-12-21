@@ -24,6 +24,8 @@ export interface Scenario {
     name: string
     github: Context
     vars?: Record<string, string>
+    /** Names available to the workflow. Plans never read real secret values. */
+    availableSecrets?: readonly string[]
     /** Stubbed step results by job id, then step id (or name). Steps the plan skips lose their stubbed outputs. */
     steps?: Record<string, Record<string, StepStub>>
     /** Overrides a job's evaluated outputs, for reusable-workflow calls and script-driven outputs. */
@@ -46,6 +48,7 @@ export interface RawStep {
 }
 
 export interface RawJob {
+    'runs-on'?: unknown
     name?: string
     if?: unknown
     needs?: string | string[]
@@ -247,7 +250,10 @@ export function planWorkflow(workflow: Workflow, scenario: Scenario): WorkflowPl
         github: scenario.github,
         vars: scenario.vars ?? {},
         inputs: {},
-        secrets: { GITHUB_TOKEN: 'stub-token' },
+        secrets: {
+            ...Object.fromEntries((scenario.availableSecrets ?? []).map((name) => [name, 'configured'])),
+            GITHUB_TOKEN: 'stub-token',
+        },
         matrix: {},
         runner: { os: 'Linux', arch: 'X64', name: 'workflow-plan' },
         strategy: {},

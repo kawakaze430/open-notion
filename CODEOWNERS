@@ -1,0 +1,6 @@
+# open-notion Production Standards & Verification Gate Owners
+/.github/workflows/open-notion-verification-gate.yml @kawakaze430
+/scripts/ci/verify-pr-evidence.mjs @kawakaze430
+/posthog/open_notion_core/ @kawakaze430
+/docs/engineering/ @kawakaze430
+/ci/ @kawakaze430
