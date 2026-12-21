@@ -139,6 +139,8 @@ PRODUCTS_APPS = [
     "products.authorization.backend.apps.AuthorizationConfig",
 ]
 
+OPEN_NOTION_SESSION_AUTHENTICATION = "posthog.auth.SessionAuthentication"
+
 INSTALLED_APPS = [
     "whitenoise.runserver_nostatic",  # makes sure that whitenoise handles static files in development
     # `SimpleAdminConfig` skips Django's eager `autodiscover_modules('admin')` at

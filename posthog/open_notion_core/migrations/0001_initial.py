@@ -1,7 +1,7 @@
-import uuid
-
 import django.utils.timezone
 from django.db import migrations, models
+
+from posthog.uuidt import uuid7
 
 
 class Migration(migrations.Migration):
@@ -16,7 +16,7 @@ class Migration(migrations.Migration):
                 (
                     "id",
                     models.UUIDField(
-                        default=uuid.uuid4,
+                        default=uuid7,
                         editable=False,
                         primary_key=True,
                         serialize=False,
@@ -59,7 +59,7 @@ class Migration(migrations.Migration):
                 (
                     "id",
                     models.UUIDField(
-                        default=uuid.uuid4,
+                        default=uuid7,
                         editable=False,
                         primary_key=True,
                         serialize=False,
@@ -89,7 +89,7 @@ class Migration(migrations.Migration):
                 (
                     "id",
                     models.UUIDField(
-                        default=uuid.uuid4,
+                        default=uuid7,
                         editable=False,
                         primary_key=True,
                         serialize=False,
@@ -131,7 +131,7 @@ class Migration(migrations.Migration):
                 (
                     "id",
                     models.UUIDField(
-                        default=uuid.uuid4,
+                        default=uuid7,
                         editable=False,
                         primary_key=True,
                         serialize=False,
@@ -161,7 +161,7 @@ class Migration(migrations.Migration):
                 (
                     "id",
                     models.UUIDField(
-                        default=uuid.uuid4,
+                        default=uuid7,
                         editable=False,
                         primary_key=True,
                         serialize=False,
@@ -198,7 +198,7 @@ class Migration(migrations.Migration):
                 (
                     "id",
                     models.UUIDField(
-                        default=uuid.uuid4,
+                        default=uuid7,
                         editable=False,
                         primary_key=True,
                         serialize=False,
@@ -238,7 +238,7 @@ class Migration(migrations.Migration):
                 (
                     "id",
                     models.UUIDField(
-                        default=uuid.uuid4,
+                        default=uuid7,
                         editable=False,
                         primary_key=True,
                         serialize=False,

@@ -128,7 +128,8 @@ def test_bearer_hmac_token_and_fail_closed_missing_secret(monkeypatch: pytest.Mo
     assert cfg_err.value.status_code == 503
 
 
-def test_django_session_authentication_and_missing_credentials() -> None:
+def test_django_session_authentication_and_missing_credentials(settings: Any) -> None:
+    settings.OPEN_NOTION_SESSION_AUTHENTICATION = "rest_framework.authentication.SessionAuthentication"
     # Unauthenticated fails with 401
     with pytest.raises(AuthGuardError) as anon:
         authenticate_request(_make_req())
@@ -141,7 +142,7 @@ def test_django_session_authentication_and_missing_credentials() -> None:
         permissions=["r07:read"],
         is_active=True,
     )
-    fake_user = SimpleNamespace(pk=42, is_authenticated=True)
+    fake_user = SimpleNamespace(pk=42, is_authenticated=True, is_active=True)
     principal = authenticate_request(_make_req(user=fake_user), required_permission="r07:read")
     assert principal.auth_method == "django_session"
     assert principal.tenant_id == "tenant-gamma"

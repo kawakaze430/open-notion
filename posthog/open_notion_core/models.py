@@ -7,18 +7,17 @@ where mutable state is updated.
 
 from __future__ import annotations
 
-import uuid
-
 from django.db import models
 from django.utils import timezone
 
 from posthog.open_notion_core.batch1_models import OpenNotionFeatureStateBase
+from posthog.uuidt import uuid7
 
 
 class OpenNotionApiKey(models.Model):
     """Hashed API key registry for server-side fail-closed authentication."""
 
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     tenant_id = models.CharField(max_length=128, db_index=True)
     actor_id = models.CharField(max_length=128)
     name = models.CharField(max_length=255)
@@ -45,7 +44,7 @@ class OpenNotionApiKey(models.Model):
 class OpenNotionTenantMembership(models.Model):
     """Authoritative server-side tenant membership and RBAC role assignment."""
 
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     tenant_id = models.CharField(max_length=128, db_index=True)
     actor_id = models.CharField(max_length=128)
     roles = models.JSONField(default=list)
@@ -69,7 +68,7 @@ class OpenNotionTenantMembership(models.Model):
 class OpenNotionIdempotencyRecord(models.Model):
     """Persistent Idempotency-Key deduplication store scoped by tenant, actor and operation."""
 
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     tenant_id = models.CharField(max_length=128)
     actor_id = models.CharField(max_length=128)
     route_key = models.CharField(max_length=255)
@@ -96,7 +95,7 @@ class OpenNotionIdempotencyRecord(models.Model):
 class OpenNotionRateLimitBucket(models.Model):
     """Persistent per-tenant adaptive token-bucket rate limiter state."""
 
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     tenant_id = models.CharField(max_length=128)
     bucket_key = models.CharField(max_length=128)
     tokens = models.FloatField(default=60.0)
@@ -116,7 +115,7 @@ class OpenNotionRateLimitBucket(models.Model):
 class OpenNotionCircuitBreakerState(models.Model):
     """Persistent per-tenant sliding-window circuit breaker (5 fails / 30s)."""
 
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     tenant_id = models.CharField(max_length=128)
     service_key = models.CharField(max_length=128)
     failure_timestamps = models.JSONField(default=list)
@@ -140,7 +139,7 @@ class OpenNotionUsageLedger(models.Model):
     rows in this ledger.
     """
 
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     tenant_id = models.CharField(max_length=128, db_index=True)
     feature_id = models.CharField(max_length=32)
     actor_id = models.CharField(max_length=128)

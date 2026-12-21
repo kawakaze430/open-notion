@@ -6,6 +6,7 @@ import secrets
 SECRET_KEY = secrets.token_urlsafe(48)
 USE_TZ = True
 TIME_ZONE = "UTC"
+OPEN_NOTION_SESSION_AUTHENTICATION = "rest_framework.authentication.SessionAuthentication"
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",

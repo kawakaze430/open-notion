@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-import uuid
-
 from django.db import models
 from django.utils import timezone
+
+from posthog.uuidt import uuid7
 
 
 class OpenNotionFeatureStateBase(models.Model):
     """Abstract base for tenant-isolated, checksummed, versioned feature state rows."""
 
-    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
     tenant_id = models.CharField(max_length=128, db_index=True)
     idempotency_key = models.CharField(max_length=255, null=True, blank=True)
     status = models.CharField(max_length=32, default="completed")

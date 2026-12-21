@@ -28,12 +28,12 @@ import hashlib
 from dataclasses import dataclass
 from typing import Any
 
+from django.conf import settings
 from django.db import connection, transaction
 from django.http import HttpResponse
 from django.utils import timezone
+from django.utils.module_loading import import_string
 
-from rest_framework.authentication import SessionAuthentication
-from rest_framework.exceptions import PermissionDenied
 from rest_framework.request import Request
 from rest_framework.response import Response
 
@@ -203,18 +203,14 @@ def _authenticate_bearer_token(token: str) -> AuthenticatedPrincipal:
 
 
 def _authenticate_session(request: Request) -> AuthenticatedPrincipal:
-    user = getattr(request._request, "user", None)
-    if (
-        user is None
-        or not user.is_authenticated
-        or not getattr(user, "is_active", True)
-        or not getattr(user, "pk", None)
-    ):
+    # Use the host session policy, including CSRF, two-factor, domain and account checks.
+    backend = import_string(settings.OPEN_NOTION_SESSION_AUTHENTICATION)()
+    result = backend.authenticate(request)
+    if result is None:
         raise AuthGuardError(401, "authentication_required", "Sign in to continue.")
-    try:
-        SessionAuthentication().enforce_csrf(request)
-    except PermissionDenied as exc:
-        raise AuthGuardError(403, "csrf_failed", "Refresh the page and try again.") from exc
+    user, _ = result
+    if not user.is_authenticated or not user.pk:
+        raise AuthGuardError(401, "authentication_required", "Sign in to continue.")
     qs = OpenNotionTenantMembership.objects.filter(actor_id=str(user.pk), is_active=True)
     if hasattr(user, "current_team_id"):
         team_id = user.current_team_id
