@@ -155,6 +155,7 @@ INSTALLED_APPS = [
     "django.contrib.postgres",
     "django.contrib.staticfiles",
     "posthog.apps.PostHogConfig",
+    "posthog.open_notion_core.apps.OpenNotionCoreConfig",
     "rest_framework",
     "loginas",
     "corsheaders",

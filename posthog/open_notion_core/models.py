@@ -12,6 +12,8 @@ import uuid
 from django.db import models
 from django.utils import timezone
 
+from posthog.open_notion_core.batch1_models import OpenNotionFeatureStateBase
+
 
 class OpenNotionApiKey(models.Model):
     """Hashed API key registry for server-side fail-closed authentication."""
@@ -65,10 +67,11 @@ class OpenNotionTenantMembership(models.Model):
 
 
 class OpenNotionIdempotencyRecord(models.Model):
-    """Persistent Idempotency-Key deduplication store scoped by tenant and route."""
+    """Persistent Idempotency-Key deduplication store scoped by tenant, actor and operation."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     tenant_id = models.CharField(max_length=128)
+    actor_id = models.CharField(max_length=128)
     route_key = models.CharField(max_length=255)
     idempotency_key = models.CharField(max_length=255)
     request_sha256 = models.CharField(max_length=64)
@@ -81,7 +84,7 @@ class OpenNotionIdempotencyRecord(models.Model):
         db_table = "open_notion_idempotency_records"
         constraints = [
             models.UniqueConstraint(
-                fields=["tenant_id", "route_key", "idempotency_key"],
+                fields=["tenant_id", "actor_id", "route_key", "idempotency_key"],
                 name="uq_on_idem_tenant_route_key",
             ),
         ]
@@ -144,12 +147,34 @@ class OpenNotionUsageLedger(models.Model):
     resource_id = models.CharField(max_length=128)
     units_consumed = models.BigIntegerField(default=0)
     cost_usd_micros = models.BigIntegerField(default=0)
+    sequence = models.PositiveBigIntegerField()
+    previous_hash = models.CharField(max_length=64, blank=True)
     entry_hash = models.CharField(max_length=64)
     created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         app_label = "open_notion_core"
         db_table = "open_notion_usage_ledger"
+        constraints = [
+            models.UniqueConstraint(fields=["tenant_id", "sequence"], name="uq_on_ledger_sequence"),
+            models.CheckConstraint(
+                condition=models.Q(units_consumed__gte=0, cost_usd_micros__gte=0), name="on_ledger_nonnegative"
+            ),
+        ]
         indexes = [
             models.Index(fields=["tenant_id", "feature_id", "created_at"], name="idx_on_ledger_tenant_feat_ts"),
+        ]
+
+
+class OpenNotionUsageView(OpenNotionFeatureStateBase):
+    """A tenant's saved feature filter over the immutable usage ledger."""
+
+    class Meta:
+        db_table = "open_notion_usage_views"
+        indexes = [
+            models.Index(
+                fields=["tenant_id", "-created_at", "-id"],
+                condition=models.Q(is_deleted=False),
+                name="on_usage_views_page",
+            ),
         ]

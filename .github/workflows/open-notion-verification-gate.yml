@@ -1,115 +1,91 @@
-name: open-notion Verification Gate
+name: Open Notion verification
 
 on:
-  pull_request:
-    branches: [master]
-  push:
-    branches: [master]
+    pull_request:
+        branches: [master, prod/foundation-80pr]
+    push:
+        branches: [master]
 
 permissions:
-  contents: read
+    contents: read
 
 concurrency:
-  group: open-notion-verification-${{ github.ref }}
-  cancel-in-progress: true
+    group: open-notion-verification-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  lint-typecheck-and-unit:
-    name: Lint, Typecheck & Regression Suite
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@f4a75cfd619ee5ce8d5b864b0d183aff3c69b55a # v2.13.1
-        with:
-          egress-policy: audit
+    lint-typecheck-and-unit:
+        name: Lint, Typecheck & Regression Suite
+        runs-on: ubuntu-24.04
+        timeout-minutes: 30
+        services:
+            postgres:
+                image: postgres:15
+                env:
+                    POSTGRES_PASSWORD: postgres
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd pg_isready
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            PGHOST: localhost
+            PGUSER: postgres
+            PGPASSWORD: postgres
+            DJANGO_SETTINGS_MODULE: posthog.open_notion_core.tests.settings
+        steps:
+            - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+              with:
+                  node-version-file: .nvmrc
+            - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+            - name: Install locked dependencies
+              run: |
+                  uv sync --frozen --dev
+                  echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+            - name: Check formatting, lint, types and migration drift
+              run: |
+                  ruff format --check posthog/open_notion_core scripts/ci/test_verify_pr_evidence.py
+                  ruff check posthog/open_notion_core scripts/ci/test_verify_pr_evidence.py
+                  mypy --config-file ci/mypy-open-notion.ini posthog/open_notion_core
+                  python -m django makemigrations open_notion_core --check --dry-run
+            - name: Test migrated PostgreSQL and evidence gate
+              run: |
+                  python -m pytest -c ci/pytest-open-notion.ini --confcutdir=posthog/open_notion_core -q posthog/open_notion_core/tests scripts/ci/test_verify_pr_evidence.py --junitxml=results.xml --cov=posthog.open_notion_core --cov-fail-under=85
+                  python posthog/open_notion_core/tests/report.py results.xml > open-notion-test-report.json
+            - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+              with:
+                  name: open-notion-test-report
+                  path: open-notion-test-report.json
+                  if-no-files-found: error
+                  retention-days: 7
 
-      - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          fetch-depth: 0
-
-      - name: Set up Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        with:
-          python-version: "3.11"
-
-      - name: Set up Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: "22"
-
-      - name: Install verification tooling
-        run: |
-          python -m pip install --upgrade pip
-          pip install ruff mypy pytest django djangorestframework drf-spectacular cryptography
-
-      - name: Ruff format & lint
-        run: |
-          ruff format --check posthog/open_notion_core scripts/ci/test_verify_pr_evidence.py
-          ruff check posthog/open_notion_core scripts/ci/test_verify_pr_evidence.py
-
-      - name: Strict mypy check
-        run: |
-          mypy --config-file ci/mypy-open-notion.ini posthog/open_notion_core
-
-      - name: Run pytest regression suite and emit JSON report
-        run: |
-          python - << 'PY'
-          import json, subprocess, sys, re
-          res = subprocess.run(
-              ["pytest", "-q", "posthog/open_notion_core/tests", "scripts/ci/test_verify_pr_evidence.py"],
-              capture_output=True, text=True
-          )
-          print(res.stdout)
-          print(res.stderr, file=sys.stderr)
-          passed = int(m.group(1)) if (m := re.search(r"(\d+)\s+passed", res.stdout)) else 0
-          failed = int(m.group(1)) if (m := re.search(r"(\d+)\s+failed", res.stdout)) else 0
-          skipped = int(m.group(1)) if (m := re.search(r"(\d+)\s+skipped", res.stdout)) else 0
-          report = {"total": passed + failed + skipped, "passed": passed, "failed": failed, "skipped": skipped}
-          with open("open-notion-test-report.json", "w") as f:
-              json.dump(report, f, indent=2)
-          sys.exit(res.returncode)
-          PY
-
-      - name: Upload test report artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: open-notion-test-report
-          path: open-notion-test-report.json
-          retention-days: 7
-
-  pr-evidence-gate:
-    name: Fail-Closed PR Evidence & Diff Gate
-    needs: [lint-typecheck-and-unit]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@f4a75cfd619ee5ce8d5b864b0d183aff3c69b55a # v2.13.1
-        with:
-          egress-policy: audit
-
-      - name: Checkout repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          fetch-depth: 0
-
-      - name: Set up Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: "22"
-
-      - name: Download test report
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: open-notion-test-report
-
-      - name: Run fail-closed verify-pr-evidence gate
-        run: |
-          git diff origin/master...HEAD > pr.diff || true
-          node scripts/ci/verify-pr-evidence.mjs --test-report open-notion-test-report.json --diff pr.diff
+    pr-evidence-gate:
+        name: Fail-Closed PR Evidence & Diff Gate
+        needs: lint-typecheck-and-unit
+        runs-on: ubuntu-24.04
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+              with:
+                  fetch-depth: 0
+                  filter: blob:none
+            - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+              with:
+                  node-version-file: .nvmrc
+            - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+              with:
+                  name: open-notion-test-report
+            - name: Verify the actual head, commits and PR text
+              env:
+                  BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+                  HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+              run: |
+                  git diff --no-ext-diff "$BASE...$HEAD" > pr.diff
+                  git log --format=%B "$BASE..$HEAD" > commits.txt
+                  test -s commits.txt
+                  node scripts/ci/verify-pr-evidence.mjs --test-report open-notion-test-report.json --diff pr.diff --commits commits.txt --event "$GITHUB_EVENT_PATH"

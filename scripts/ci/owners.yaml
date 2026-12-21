@@ -1,0 +1,5 @@
+version: 1
+owners: []
+rules:
+    - match: ['/test_verify_pr_evidence.py', '/verify-pr-evidence.mjs']
+      owners: team-devex
