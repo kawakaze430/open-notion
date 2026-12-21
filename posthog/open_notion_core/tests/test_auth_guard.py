@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import time_machine
 
 from django.utils import timezone
 
@@ -53,6 +54,7 @@ def test_rejects_every_spoofable_identity_header() -> None:
         assert exc.value.code == "spoofable_identity_header_rejected"
 
 
+@time_machine.travel("2026-02-01T00:00:00Z", tick=False)
 def test_api_key_authentication_success_and_revoked_and_expired() -> None:
     raw_key = "on_live_valid_secret_key_0123456789abcdef"
     key = OpenNotionApiKey.objects.create(
@@ -83,12 +85,16 @@ def test_api_key_authentication_success_and_revoked_and_expired() -> None:
         )
     assert cross.value.status_code == 403
 
-    # Expired denied with 401
-    key.expires_at = timezone.now() - timedelta(seconds=5)
+    key.expires_at = timezone.now() + timedelta(microseconds=1)
     key.save(update_fields=["expires_at"])
-    with pytest.raises(AuthGuardError) as expired:
-        authenticate_request(_make_req(headers={"Authorization": f"ApiKey {raw_key}"}))
-    assert expired.value.status_code == 401
+    assert authenticate_request(_make_req(headers={"Authorization": f"ApiKey {raw_key}"})) == principal
+    for elapsed in (timedelta(0), timedelta(seconds=5)):
+        key.expires_at = timezone.now() - elapsed
+        key.save(update_fields=["expires_at"])
+        with pytest.raises(AuthGuardError) as expired:
+            authenticate_request(_make_req(headers={"Authorization": f"ApiKey {raw_key}"}))
+        assert expired.value.status_code == 401
+        assert expired.value.code == "expired_api_key"
 
     # Revoked denied with 401
     key.expires_at = None

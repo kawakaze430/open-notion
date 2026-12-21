@@ -10,6 +10,7 @@ from threading import Barrier
 from typing import Any
 
 import pytest
+import time_machine
 
 from django.db import IntegrityError, connection, connections, transaction
 from django.test import Client
@@ -17,6 +18,7 @@ from django.utils import timezone
 
 from rest_framework.test import APIClient
 
+from posthog.dataclasses import frozen
 from posthog.open_notion_core.auth_guard import (
     AuthGuardError,
     append_usage_ledger,
@@ -183,6 +185,7 @@ def test_rejects_invalid_fields(changes: dict[str, Any]) -> None:
     assert not OpenNotionUsageLedger.objects.exists()
 
 
+@time_machine.travel("2026-02-01T00:00:00Z", tick=False)
 def test_missing_key_cursor_scope_and_pagination() -> None:
     c = new_client(key_for())
     assert c.post(URL, DATA, format="json").status_code == 400
@@ -250,13 +253,19 @@ def test_postgres_ledger_trigger_and_rollback() -> None:
         )
 
 
+@frozen
+class ProbeResult:
+    report_id: str
+    outcome: str
+
+
 @pytest.mark.django_db(transaction=True)
 def test_simultaneous_requests_and_half_open_probe() -> None:
     key = key_for()
     barrier = Barrier(4, timeout=15)
     record_circuit_failure("17", "api", failure_threshold=1, cooldown_seconds=0)
 
-    def run(_: int) -> tuple[str, str]:
+    def run(_: int) -> ProbeResult:
         try:
             c = new_client(key)
             barrier.wait()
@@ -267,14 +276,14 @@ def test_simultaneous_requests_and_half_open_probe() -> None:
             except AuthGuardError as exc:
                 assert exc.status_code == 503
                 outcome = "blocked"
-            return result.json()["id"], outcome
+            return ProbeResult(report_id=result.json()["id"], outcome=outcome)
         finally:
             connections.close_all()
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(run, range(4)))
-    assert len({r[0] for r in results}) == 1
-    assert [r[1] for r in results].count("half_open") == 1
+    assert len({r.report_id for r in results}) == 1
+    assert sorted(r.outcome for r in results) == ["blocked", "blocked", "blocked", "half_open"]
     assert (
         OpenNotionUsageView.objects.count()
         == OpenNotionIdempotencyRecord.objects.count()
