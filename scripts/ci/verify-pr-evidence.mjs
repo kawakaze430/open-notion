@@ -89,16 +89,22 @@ function main() {
     }
 
     let scoped = false
-    if (!args.diff) errors.push('Missing --diff')
+    if (!args.diff) {
+        errors.push('Missing --diff')
+    }
     if (args.diff) {
         try {
             const diffText = fs.readFileSync(args.diff, 'utf8')
-            if (!/^(?:\+\+\+ b\/|--- a\/)\S+/m.test(diffText)) errors.push('Missing or invalid diff')
+            if (!/^(?:\+\+\+ b\/|--- a\/)\S+/m.test(diffText)) {
+                errors.push('Missing or invalid diff')
+            }
             let currentFile = ''
             for (const line of diffText.split('\n')) {
                 if (line.startsWith('+++ b/')) {
                     currentFile = line.slice(6).trim()
-                    if (/open_notion|open-notion|verify-pr-evidence/.test(currentFile)) scoped = true
+                    if (/open_notion|open-notion|verify-pr-evidence/.test(currentFile)) {
+                        scoped = true
+                    }
                     continue
                 }
                 if (
@@ -121,7 +127,9 @@ function main() {
     }
 
     let message = args['commit-msg'] ?? ''
-    if (args.commits) message += '\n' + fs.readFileSync(args.commits, 'utf8')
+    if (args.commits) {
+        message += '\n' + fs.readFileSync(args.commits, 'utf8')
+    }
     let reference = message
     if (args.event) {
         const event = JSON.parse(fs.readFileSync(args.event, 'utf8'))
@@ -130,8 +138,12 @@ function main() {
             message += '\n' + reference
         }
     }
-    if (!message.trim()) errors.push('Missing PR or commit text.')
-    if (scoped && !PART_OF.test(reference)) errors.push('Include Part of #2 or Part of #3 for Open Notion changes.')
+    if (!message.trim()) {
+        errors.push('Missing PR or commit text.')
+    }
+    if (scoped && !PART_OF.test(reference)) {
+        errors.push('Include Part of #2 or Part of #3 for Open Notion changes.')
+    }
     if (FORBIDDEN_COMMIT_REGEX.test(message)) {
         errors.push('Commit/PR text must NEVER use Closes #2/#3 or Fixes #2/#3; use Part of #2/#3.')
     }
@@ -144,7 +156,7 @@ function main() {
         process.exit(1)
     }
 
-    console.log('VERIFICATION GATE PASSED (0 errors, 0 failed tests, 0 skipped tests).')
+    console.info('VERIFICATION GATE PASSED (0 errors, 0 failed tests, 0 skipped tests).')
 }
 
 main()
