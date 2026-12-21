@@ -1,11 +1,12 @@
 import '@testing-library/jest-dom'
 
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 
 import { useMocks } from '~/mocks/jest'
 import { initKeaTests } from '~/test/init'
 
 import { OpenNotionControlPlaneShell, formatMicros } from './OpenNotionControlPlaneShell'
+import { usageViewsLogic } from './usageViewsLogic'
 
 describe('project usage reports', () => {
     beforeEach(() => {
@@ -44,6 +45,16 @@ describe('project usage reports', () => {
         rerender(<OpenNotionControlPlaneShell projectId={18} />)
         expect(await screen.findByText('New report')).toBeVisible()
         expect(screen.queryByText('Production traces')).not.toBeInTheDocument()
+    })
+
+    it('clears the last report and retry payload when access is revoked', async () => {
+        render(<OpenNotionControlPlaneShell projectId={17} />)
+        expect(await screen.findByText('Production traces')).toBeVisible()
+        const logic = usageViewsLogic({ projectId: 17 })
+        act(() => logic.actions.failed('Sign in again', true))
+        expect(screen.getByRole('alert')).toHaveTextContent('Sign in again')
+        expect(screen.queryByText('Production traces')).not.toBeInTheDocument()
+        expect(logic.values.pending).toBeNull()
     })
 
     it('preserves microdollar precision beyond the JS safe integer limit', () => {

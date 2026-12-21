@@ -71,48 +71,20 @@ function ReportForm({
     )
 }
 
-function Reports({ projectId }: { projectId: number }): JSX.Element {
-    const logic = usageViewsLogic({ projectId })
-    const { page, loading, pending, error } = useValues(logic)
-    const { load, save } = useActions(logic)
-    const [editor, setEditor] = useState<UsageView | null | undefined>(undefined)
-    const [deleting, setDeleting] = useState<string | null>(null)
-    const locked = loading ? 'Request in progress' : pending ? 'Retry or reload first' : null
+interface ReportRowsProps {
+    projectId: number
+    deleting: string | null
+    setDeleting: (id: string | null) => void
+    setEditor: (report: UsageView | undefined) => void
+    locked: string | null
+}
 
+function ReportRows({ projectId, deleting, setDeleting, setEditor, locked }: ReportRowsProps): JSX.Element {
+    const logic = usageViewsLogic({ projectId })
+    const { page, loading } = useValues(logic)
+    const { load, save } = useActions(logic)
     return (
-        <section className="flex flex-col gap-4" data-attr="open-notion-control-plane-shell">
-            <div className="flex flex-wrap gap-2 items-center">
-                <h1 className="mb-0 mr-auto">Usage reports</h1>
-                <LemonButton type="secondary" onClick={() => load()} loading={loading}>
-                    Reload
-                </LemonButton>
-                {page?.can_write && editor === undefined && (
-                    <LemonButton type="primary" disabledReason={locked} onClick={() => setEditor(null)}>
-                        New report
-                    </LemonButton>
-                )}
-            </div>
-            <p>
-                Track all-time units and cost for a feature in this project. Removing a report keeps the usage history.
-            </p>
-            {error && (
-                <LemonBanner type="error">
-                    <div role="alert">{error}</div>
-                    {pending && (
-                        <LemonButton type="secondary" onClick={() => save(pending)}>
-                            Retry last change
-                        </LemonButton>
-                    )}
-                </LemonBanner>
-            )}
-            {page?.can_write && editor !== undefined && (
-                <ReportForm
-                    key={editor?.id ?? 'create'}
-                    projectId={projectId}
-                    report={editor}
-                    onClose={() => setEditor(undefined)}
-                />
-            )}
+        <>
             {(page || loading) && (
                 <LemonTable<UsageView>
                     rowKey="id"
@@ -195,6 +167,59 @@ function Reports({ projectId }: { projectId: number }): JSX.Element {
                     Load more
                 </LemonButton>
             )}
+        </>
+    )
+}
+
+function Reports({ projectId }: { projectId: number }): JSX.Element {
+    const logic = usageViewsLogic({ projectId })
+    const { page, loading, pending, error } = useValues(logic)
+    const { load, save } = useActions(logic)
+    const [editor, setEditor] = useState<UsageView | null | undefined>(undefined)
+    const [deleting, setDeleting] = useState<string | null>(null)
+    const locked = loading ? 'Request in progress' : pending ? 'Retry or reload first' : null
+
+    return (
+        <section className="flex flex-col gap-4" data-attr="open-notion-control-plane-shell">
+            <div className="flex flex-wrap gap-2 items-center">
+                <h1 className="mb-0 mr-auto">Usage reports</h1>
+                <LemonButton type="secondary" onClick={() => load()} loading={loading}>
+                    Reload
+                </LemonButton>
+                {page?.can_write && editor === undefined && (
+                    <LemonButton type="primary" disabledReason={locked} onClick={() => setEditor(null)}>
+                        New report
+                    </LemonButton>
+                )}
+            </div>
+            <p>
+                Track all-time units and cost for a feature in this project. Removing a report keeps the usage history.
+            </p>
+            {error && (
+                <LemonBanner type="error">
+                    <div role="alert">{error}</div>
+                    {pending && (
+                        <LemonButton type="secondary" onClick={() => save(pending)}>
+                            Retry last change
+                        </LemonButton>
+                    )}
+                </LemonBanner>
+            )}
+            {page?.can_write && editor !== undefined && (
+                <ReportForm
+                    key={editor?.id ?? 'create'}
+                    projectId={projectId}
+                    report={editor}
+                    onClose={() => setEditor(undefined)}
+                />
+            )}
+            <ReportRows
+                projectId={projectId}
+                deleting={deleting}
+                setDeleting={setDeleting}
+                setEditor={setEditor}
+                locked={locked}
+            />
         </section>
     )
 }

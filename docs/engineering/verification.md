@@ -31,8 +31,9 @@ unset DJANGO_SETTINGS_MODULE
 pnpm --filter=@posthog/frontend exec jest --runInBand --runTestsByPath src/scenes/open_notion/OpenNotionControlPlaneShell.test.tsx src/layout/panel-layout/navbar/tabs/navProductsTabLogic.test.ts
 pnpm --filter=@posthog/frontend typescript:check
 pnpm --filter=@posthog/frontend build
+python -m pytest -c ci/pytest-open-notion.ini --confcutdir=posthog/open_notion_core -q posthog/open_notion_core/tests/browser_smoke.py
 ```
 
 In CI use the PR's actual base and head. Locally, supply an exported GitHub event or omit `--event` to check commit text alone. Capture a nonempty diff, passing counts with zero failures and skips, plus a nonclosing reference to the relevant roadmap issue. Verify that both checks in `ci/main-rules.json` are required on the repository before relying on branch protection.
 
-For the browser smoke test sign in to a provisioned project, open Usage reports, save a control-plane report, edit its name, reload and remove it. Check for three ledger entries and a hidden saved view. Repeat as a reader and verify that write controls are absent. Test both SSE query conventions and explicit event-stream negotiation independently.
+Install Playwright Chromium or set `CHROMIUM_EXECUTABLE` to the local Chromium path. The browser test mounts the production component against a live Django server and a new test database. For a full host check sign in to a provisioned project, open Usage reports, save a control-plane report, edit its name, reload and remove it. Check for three ledger entries and a hidden saved view. Repeat as a reader and verify that write controls are absent. Test both SSE query conventions and explicit event-stream negotiation independently.

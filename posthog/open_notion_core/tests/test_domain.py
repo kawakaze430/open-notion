@@ -15,6 +15,7 @@ def decide(relation: str, operation: str = "check_permission", other: str = "t:b
             {"object": "t:folder", "relation": "reader", "subject": other},
             {"object": "t:report", "relation": "owner", "subject": "t:bob"},
             {"object": "t:report", "relation": "blocked", "subject": "t:bob"},
+            {"object": "t:report", "relation": "safe", "subject": "t:bob"},
         ],
         rewrites={
             "read": {"type": "arrow", "tupleset": "parent", "computed": "reader"},

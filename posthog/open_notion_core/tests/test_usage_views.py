@@ -112,21 +112,30 @@ def test_membership_scope_and_current_grants() -> None:
 
 
 def test_session_csrf_and_ambiguous_membership(django_user_model: Any) -> None:
-    user = django_user_model.objects.create_user(
-        email="actor@example.com", **({"username": "actor"} if django_user_model.USERNAME_FIELD == "username" else {})
-    )
+    if django_user_model._meta.label_lower == "posthog.user":
+        _, team, user = django_user_model.objects.bootstrap("Reports", "actor@example.com", None)
+        user.current_team = team
+        user.save(update_fields=["current_team"])
+        project = str(team.pk)
+    else:
+        user = django_user_model.objects.create_user(username="actor", email="actor@example.com")
+        project = "17"
+    url = URL.replace("/17/", f"/{project}/")
     c = Client(enforce_csrf_checks=True)
     c.force_login(user)
-    assert c.get(URL).status_code == 403
-    OpenNotionTenantMembership.objects.create(tenant_id="17", actor_id=str(user.pk), permissions=["r07:write"])
-    token = c.get(URL)["X-CSRFToken"]
-    assert c.post(URL, DATA, content_type="application/json", HTTP_IDEMPOTENCY_KEY="1").status_code == 403
+    assert c.get(url).status_code == 403
+    OpenNotionTenantMembership.objects.create(tenant_id=project, actor_id=str(user.pk), permissions=["r07:write"])
+    token = c.get(url)["X-CSRFToken"]
+    assert c.post(url, DATA, content_type="application/json", HTTP_IDEMPOTENCY_KEY="1").status_code == 403
     assert (
-        c.post(URL, DATA, content_type="application/json", HTTP_IDEMPOTENCY_KEY="1", HTTP_X_CSRFTOKEN=token).status_code
+        c.post(url, DATA, content_type="application/json", HTTP_IDEMPOTENCY_KEY="1", HTTP_X_CSRFTOKEN=token).status_code
         == 201
     )
-    OpenNotionTenantMembership.objects.create(tenant_id="18", actor_id=str(user.pk), permissions=["r07:read"])
-    assert c.get(URL).status_code == 403
+    other = str(int(project) + 1)
+    OpenNotionTenantMembership.objects.create(tenant_id=other, actor_id=str(user.pk), permissions=["r07:read"])
+    assert c.get(URL.replace("/17/", f"/{other}/")).status_code == 403
+    # Only a host-selected project disambiguates two active memberships.
+    assert c.get(url).status_code == (200 if hasattr(user, "current_team_id") else 403)
 
 
 @pytest.mark.parametrize(

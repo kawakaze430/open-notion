@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import deque
+from collections.abc import Callable
 from typing import Any
 
 from posthog.dataclasses import frozen
@@ -84,71 +85,68 @@ def _check_with_rewrites(
     if depth >= MAX_TRAVERSAL_DEPTH:
         return False, []
 
-    direct_ok, direct_path = _direct_bfs_check(adj, subject=subject, relation=relation, resource=resource)
-    if direct_ok:
-        return True, direct_path
-
-    rule = rewrites.get(relation)
+    if relation not in rewrites:
+        return _direct_bfs_check(adj, subject=subject, relation=relation, resource=resource)
+    rule = rewrites[relation]
     if not isinstance(rule, dict):
         return False, []
 
-    rule_type = str(rule.get("type") or "").strip().lower()
-    if rule_type == "union":
-        for child_rel in rule.get("relations", []):
-            ok, path = _check_with_rewrites(
-                adj, rewrites, subject=subject, relation=str(child_rel), resource=resource, depth=depth + 1
-            )
-            if ok:
-                return True, [f"union({relation}->{child_rel})", *path]
-        return False, []
+    def resolve(child: str, target: str = resource) -> tuple[bool, list[str]]:
+        return _check_with_rewrites(adj, rewrites, subject=subject, relation=child, resource=target, depth=depth + 1)
 
-    if rule_type == "intersection":
-        rels = [str(r) for r in rule.get("relations", []) if str(r).strip()]
-        if not rels:
-            return False, []
-        combined_path: list[str] = [f"intersection({relation})"]
-        for child_rel in rels:
-            ok, path = _check_with_rewrites(
-                adj, rewrites, subject=subject, relation=child_rel, resource=resource, depth=depth + 1
-            )
-            if not ok:
-                return False, []
-            combined_path.extend(path)
-        return True, combined_path
-
+    rule_type = rule.get("type")
+    if rule_type in ("union", "intersection"):
+        return _combine_relations(rule, relation, resolve)
     if rule_type == "exclusion":
-        base_rel = str(rule.get("base") or "").strip()
-        exclude_rel = str(rule.get("exclude") or "").strip()
-        if not base_rel or not exclude_rel:
+        base = rule.get("base")
+        exclude = rule.get("exclude")
+        if not _valid_relation(base) or not _valid_relation(exclude):
             return False, []
-        base_ok, base_path = _check_with_rewrites(
-            adj, rewrites, subject=subject, relation=base_rel, resource=resource, depth=depth + 1
-        )
-        if not base_ok:
-            return False, []
-        excl_ok, _ = _check_with_rewrites(
-            adj, rewrites, subject=subject, relation=exclude_rel, resource=resource, depth=depth + 1
-        )
-        if excl_ok:
-            return False, []
-        return True, [f"exclusion({base_rel}-{exclude_rel})", *base_path]
-
+        allowed, path = resolve(str(base))
+        if allowed and not resolve(str(exclude))[0]:
+            return True, [f"exclusion({base}-{exclude})", *path]
     if rule_type == "arrow":
-        # e.g. {"type": "arrow", "tupleset": "parent", "computed": "viewer"}
-        tupleset = str(rule.get("tupleset") or "").strip()
-        computed = str(rule.get("computed") or "").strip()
-        if not tupleset or not computed:
-            return False, []
-        for edge in adj.get(resource, []):
-            edge_rel, parent_obj = edge.relation, edge.subject
-            if edge_rel == tupleset:
-                ok, path = _check_with_rewrites(
-                    adj, rewrites, subject=subject, relation=computed, resource=parent_obj, depth=depth + 1
-                )
-                if ok:
-                    return True, [f"arrow({resource}--{tupleset}-->{parent_obj}#{computed})", *path]
-        return False, []
+        return _resolve_arrow(rule, adj.get(resource, []), resource, resolve)
+    return False, []
 
+
+def _valid_relation(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _combine_relations(
+    rule: dict[str, Any], relation: str, resolve: Callable[[str], tuple[bool, list[str]]]
+) -> tuple[bool, list[str]]:
+    children = rule.get("relations")
+    if not isinstance(children, list) or not children or not all(_valid_relation(child) for child in children):
+        return False, []
+    union = rule["type"] == "union"
+    combined = [f"intersection({relation})"]
+    for child in children:
+        allowed, path = resolve(child)
+        if union and allowed:
+            return True, [f"union({relation}->{child})", *path]
+        if not union and not allowed:
+            return False, []
+        combined.extend(path)
+    return (False, []) if union else (True, combined)
+
+
+def _resolve_arrow(
+    rule: dict[str, Any],
+    edges: list[RelationEdge],
+    resource: str,
+    resolve: Callable[[str, str], tuple[bool, list[str]]],
+) -> tuple[bool, list[str]]:
+    tupleset = rule.get("tupleset")
+    computed = rule.get("computed")
+    if not _valid_relation(tupleset) or not _valid_relation(computed):
+        return False, []
+    for edge in edges:
+        if edge.relation == tupleset:
+            allowed, path = resolve(str(computed), edge.subject)
+            if allowed:
+                return True, [f"arrow({resource}--{tupleset}-->{edge.subject}#{computed})", *path]
     return False, []
 
 
