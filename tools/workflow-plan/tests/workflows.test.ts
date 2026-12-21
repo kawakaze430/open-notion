@@ -1411,6 +1411,23 @@ describe('CI workflow run plans', () => {
         expect(runningJobs(plan).includes('resolve-outdated')).toBe(runs)
     })
 
+    it.each([
+        ['desktop-ci.yml', 'changes', 'depot-ubuntu-24.04'],
+        ['desktop-ci.yml', 'backend-coupling', 'depot-ubuntu-24.04'],
+        ['desktop-ci.yml', 'tests-pass', 'depot-ubuntu-24.04'],
+        ['desktop-test.yml', 'changes', 'depot-ubuntu-24.04'],
+        ['desktop-test.yml', 'unit-test', 'depot-ubuntu-24.04-4'],
+        ['desktop-test.yml', 'electron-test', 'depot-ubuntu-24.04-4'],
+        ['desktop-test.yml', 'e2e', 'depot-ubuntu-24.04-4'],
+        ['desktop-test.yml', 'desktop-tests-pass', 'depot-ubuntu-24.04'],
+        ['ci-duplication.yml', 'duplication', 'depot-ubuntu-24.04'],
+    ])('%s %s reserves Depot runners for the upstream repository', (file, job, upstreamRunner) => {
+        const runner = workflow(file).jobs[job]!['runs-on']
+        const functions = planFunctions({ dependenciesSucceeded: true, dependenciesFailed: false, cancelled: false })
+        expect(evaluateValue(runner, { github: pullRequest() }, functions)).toBe(upstreamRunner)
+        expect(evaluateValue(runner, { github: mirrorPullRequest() }, functions)).toBe('ubuntu-24.04')
+    })
+
     it.each(pathsFilterJobs)('$file $job can read changed files without the App token', ({ file, job }) => {
         const wf = workflow(file)
         const definition = wf.jobs[job]!

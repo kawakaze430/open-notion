@@ -48,6 +48,7 @@ export interface RawStep {
 }
 
 export interface RawJob {
+    'runs-on'?: unknown
     name?: string
     if?: unknown
     needs?: string | string[]
