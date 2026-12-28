@@ -6,9 +6,9 @@ const gateway = await startGateway();
 after(() => gateway.close());
 
 function post(path, body, token = gateway.token, signal) {
-  return fetch(gateway.url + "/v1/" + path, {
+  return fetch(`${gateway.url}/v1/${path}`, {
     method: "POST",
-    headers: { authorization: "Bearer " + token },
+    headers: { authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
     signal,
   });
@@ -34,7 +34,7 @@ async function stream(path, body) {
     .map((line) => JSON.parse(line.slice(6)));
 }
 
-test("only accepts authenticated, well-formed requests on loopback", async () => {
+test("requires authenticated loopback requests", async () => {
   assert.equal(new URL(gateway.url).hostname, "127.0.0.1");
   assert.equal((await post("responses", {}, "invalid")).status, 401);
   assert.equal((await post("responses", {})).status, 400);
@@ -85,7 +85,7 @@ test("compaction reflects the large input and returns a summary", async () => {
 });
 
 for (const path of ["messages", "responses"]) {
-  test(path + " delivers structured output", async () => {
+  test(`${path} delivers structured output`, async () => {
     const body = request(path, "What is the capital of France?");
     const events = await stream(path, body);
     const text = events.find((event) => event.delta?.text)?.delta.text;
@@ -93,7 +93,7 @@ for (const path of ["messages", "responses"]) {
     assert.deepEqual(JSON.parse(result), { capital: "Paris" });
   });
 
-  test(path + " aborts a held stream and accepts the follow-up", async () => {
+  test(`${path} recovers after stream cancellation`, async () => {
     const controller = new AbortController();
     const body = request(path, "Count up from 1");
     const res = await post(path, body, gateway.token, controller.signal);

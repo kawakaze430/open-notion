@@ -37,7 +37,8 @@ function turn(body) {
     }
     return { text: JSON.stringify(result) };
   }
-  if (prompt.includes("request_user_input") && tools.has("request_user_input")) {
+  const ask = "request_user_input";
+  if (prompt.includes(ask) && tools.has(ask)) {
     const options = [
       { label: "A", description: "Use the first approach." },
       { label: "B", description: "Use the second approach." },
@@ -73,7 +74,7 @@ function turn(body) {
 
 function send(res, type, fields) {
   const event = JSON.stringify({ type, ...fields });
-  res.write("event: " + type + "\ndata: " + event + "\n\n");
+  res.write(`event: ${type}\ndata: ${event}\n\n`);
 }
 
 function messages(res, body, reply, usage) {
@@ -81,13 +82,13 @@ function messages(res, body, reply, usage) {
   const block = reply.name
     ? {
         type: "tool_use",
-        id: "toolu_" + randomUUID(),
+        id: `toolu_${randomUUID()}`,
         name: reply.name,
         input: reply.args,
       }
     : { type: "text", text: reply.text };
   const message = {
-    id: "msg_" + randomUUID(),
+    id: `msg_${randomUUID()}`,
     type: "message",
     role: "assistant",
     model: body.model,
@@ -106,10 +107,8 @@ function messages(res, body, reply, usage) {
   }
   res.writeHead(200, { "Content-Type": "text/event-stream" });
   send(res, "message_start", { message });
-  send(res, "content_block_start", {
-    index: 0,
-    content_block: reply.name ? { ...block, input: {} } : { ...block, text: "" },
-  });
+  const start = reply.name ? { ...block, input: {} } : { ...block, text: "" };
+  send(res, "content_block_start", { index: 0, content_block: start });
   const delta = reply.name
     ? { type: "input_json_delta", partial_json: JSON.stringify(reply.args) }
     : { type: "text_delta", text: reply.text };
@@ -132,7 +131,7 @@ function responses(res, body, reply, counts) {
     total_tokens: counts.input_tokens + counts.output_tokens,
   };
   const response = {
-    id: "resp_" + randomUUID(),
+    id: `resp_${randomUUID()}`,
     object: "response",
     created_at: Math.floor(Date.now() / 1000),
     model: body.model,
@@ -143,15 +142,15 @@ function responses(res, body, reply, counts) {
   const item = reply.name
     ? {
         type: "function_call",
-        id: "fc_" + randomUUID(),
-        call_id: "call_" + randomUUID(),
+        id: `fc_${randomUUID()}`,
+        call_id: `call_${randomUUID()}`,
         name: reply.name,
         arguments: JSON.stringify(reply.args),
         status: "completed",
       }
     : {
         type: "message",
-        id: "msg_" + randomUUID(),
+        id: `msg_${randomUUID()}`,
         role: "assistant",
         status: "completed",
         content: [part],
@@ -206,7 +205,7 @@ export async function startGateway() {
   const token = randomUUID();
   const server = createServer(async (req, res) => {
     if (
-      req.headers.authorization !== "Bearer " + token &&
+      req.headers.authorization !== `Bearer ${token}` &&
       req.headers["x-api-key"] !== token
     ) {
       return json(res, 401, { error: "Invalid fixture credential" });
@@ -231,15 +230,18 @@ export async function startGateway() {
         return json(res, 200, { input_tokens: usage.input_tokens });
       }
       if (path === "/v1/responses/compact") {
+        const summary = { type: "compaction", encrypted_content: "summary" };
         return json(res, 200, {
           object: "response.compaction",
-          id: "cmp_" + randomUUID(),
+          id: `cmp_${randomUUID()}`,
           created_at: Math.floor(Date.now() / 1000),
-          output: [{ type: "compaction", encrypted_content: "fixture-summary" }],
+          output: [summary],
           usage,
         });
       }
-      if (path === "/v1/messages") return messages(res, body, turn(body), usage);
+      if (path === "/v1/messages") {
+        return messages(res, body, turn(body), usage);
+      }
       if (path === "/v1/responses") {
         return responses(res, body, turn(body), usage);
       }
@@ -253,7 +255,7 @@ export async function startGateway() {
   await once(server, "listening");
   return {
     token,
-    url: "http://127.0.0.1:" + server.address().port,
+    url: `http://127.0.0.1:${server.address().port}`,
     close() {
       server.close();
       server.closeAllConnections();

@@ -1,17 +1,10 @@
 name: Sync client libraries review for posthog-js updates
 
-# This workflow uses pull_request_target to get write access for requesting reviewers.
-# SECURITY: We never checkout or execute code from the PR branch.
-# We only use the GitHub API to check the diff and update reviewer requests.
 
-# nosemgrep: semgrep.rules.github-actions-pull-request-target
+# Upstream team automation requires PostHog organization membership and credentials.
+# Keep the pinned action inventory intact without subscribing to PR events here.
 on:
-    pull_request_target:
-        # `edited` lets us request review after a stacked PR is retargeted to master.
-        # We intentionally don't use a paths filter: when a package.json change is
-        # rolled back, the PR diff no longer matches `**/package.json`, so a filtered
-        # workflow would never get a chance to remove the stale review request.
-        types: [opened, synchronize, edited]
+    workflow_dispatch:
 
 permissions:
     contents: read
