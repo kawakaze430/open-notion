@@ -1,6 +1,5 @@
 name: Auto Assign Reviewers
 
-
 # Upstream team automation requires PostHog organization membership and credentials.
 # Keep the pinned action inventory intact without subscribing to PR events here.
 on:
