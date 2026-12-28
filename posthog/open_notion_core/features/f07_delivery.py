@@ -167,9 +167,7 @@ def _scrub_value(
         result: dict[str, Any] = {}
         for key, item in value.items():
             normalized = re.sub("[^a-z]", "", unquote(key).casefold())
-            safe_key = _scrub_string(
-                key, tenant_id=tenant_id, mode=mode, signing_secret=signing_secret, counts=counts
-            )
+            safe_key = _scrub_string(key, tenant_id=tenant_id, mode=mode, signing_secret=signing_secret, counts=counts)
             if safe_key in result:
                 raise ValueError("Ambiguous keys after redaction.")
             if re.search(

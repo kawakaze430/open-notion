@@ -1,8 +1,9 @@
 import json
 import base64
 import secrets
-import unittest
 from typing import Any
+
+import unittest
 
 from posthog.open_notion_core.features.f07_delivery import scrub_ingress_payload, transition_delivery
 
