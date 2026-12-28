@@ -1,127 +1,133 @@
-"""Isolated 4-layer regression & schema tests for R07-F01."""
+"""Exercise the production routes with migrated PostgreSQL and real credentials."""
 
 from __future__ import annotations
 
-import re
-import importlib
-from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from typing import Any
 
 import pytest
+from unittest.mock import patch
 
-from django.db import connection
-from django.test import override_settings
+from django.db import connections
 
 from rest_framework.test import APIClient
 
-from posthog.open_notion_core.auth_guard import sha256_hex
 from posthog.open_notion_core.feature_models.f01_models import OpenNotionF01TraceState
-from posthog.open_notion_core.feature_urls.f01_urls import urlpatterns as feature_urlpatterns
-from posthog.open_notion_core.models import (
-    OpenNotionApiKey,
-    OpenNotionCircuitBreakerState,
-    OpenNotionIdempotencyRecord,
-    OpenNotionRateLimitBucket,
-    OpenNotionUsageLedger,
+from posthog.open_notion_core.models import OpenNotionApiKey, OpenNotionIdempotencyRecord, OpenNotionUsageLedger
+from posthog.open_notion_core.tests.test_usage_views import key_for, new_client, write
+
+pytestmark = pytest.mark.django_db
+URL = "/api/v2/open_notion/f01/traces/"
+ALIAS = "/api/v2/open_notion/llm-trace-agentic-span-explorer/"
+DATA: dict[str, Any] = {
+    "trace_name": "agent",
+    "spans": [{"span_id": "root"}, {"span_id": "tool", "parent_span_id": "root"}],
+}
+
+
+def test_authentication_and_scopes() -> None:
+    response = APIClient().get(URL)
+    assert response.status_code == 401
+    assert response["Cache-Control"] == "no-store"
+    assert new_client(key_for(grant="unrelated:read")).get(URL).status_code == 403
+    assert write(new_client(key_for(grant="r07:read")), DATA, url=URL).status_code == 403
+    assert new_client(key_for()).get(URL + "?project_id=88").status_code == 403
+
+
+def test_replay_scopes_versioned_edits_and_deletion() -> None:
+    client = new_client(key_for())
+    created = write(client, DATA, url=URL)
+    assert created.status_code == 201
+    row = created.json()["record"]
+    assert row["version"] == 1
+    assert row["actor_id"] == "alice"
+    assert row["payload_json"]["cloudevent"]["type"] == "com.strataiq.r07.llm_trace_agentic_span_explorer.v1"
+    assert write(client, DATA, url=ALIAS).json() == created.json()
+    assert write(client, {**DATA, "schema_version": 1}, url=URL).status_code == 409
+    assert write(new_client(key_for(actor="bob")), DATA, url=URL).json()["record"]["id"] != row["id"]
+    assert OpenNotionUsageLedger.objects.count() == 2
+    page = client.get(URL + "?limit=1").json()
+    assert page["count"] == 1 and page["next_cursor"]
+    assert client.get(URL, {"cursor": page["next_cursor"]}).json()["count"] == 1
+    detail = URL + row["id"] + "/"
+    assert client.get(URL, {"id": row["id"]}).json()["record"] == row
+    assert new_client(key_for(tenant="99")).get(detail).status_code == 404
+    assert write(client, {"status": "reviewed"}, "bad", detail, "patch").status_code == 400
+    update = {"expected_version": 1, "status": "reviewed"}
+    edited = write(client, update, "edit", detail, "patch")
+    assert edited.status_code == 200 and edited.json()["record"]["version"] == 2
+    assert write(client, update, "edit", detail, "patch").json() == edited.json()
+    assert write(client, update, "stale", detail, "patch").status_code == 409
+    assert write(client, {"expected_version": 1}, "old", detail, "delete").status_code == 409
+    deleted = write(client, {"expected_version": 2}, "remove", detail, "delete")
+    assert deleted.status_code == 200 and deleted.json()["id"] == row["id"]
+    assert write(client, {"expected_version": 2}, "remove", detail, "delete").json() == deleted.json()
+    assert client.get(detail).status_code == 404
+    assert OpenNotionUsageLedger.objects.count() == 4
+    assert OpenNotionIdempotencyRecord.objects.count() == 4
+    OpenNotionApiKey.objects.filter(actor_id="alice").update(is_active=False)
+    assert write(client, DATA, url=URL).status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("suffix", "accept"),
+    [("?stream=1", "application/json"), ("?stream=true", "application/json"), ("", "text/event-stream")],
 )
-
-# Verify feature module imports cleanly in isolation
-importlib.import_module("posthog.open_notion_core.features.f01_llm_trace_explorer")
-
-urlpatterns = list(feature_urlpatterns)
-
-ALL_MODELS: list[Any] = [
-    OpenNotionApiKey,
-    OpenNotionRateLimitBucket,
-    OpenNotionCircuitBreakerState,
-    OpenNotionIdempotencyRecord,
-    OpenNotionUsageLedger,
-    OpenNotionF01TraceState,
-]
+def test_production_stream(suffix: str, accept: str) -> None:
+    client = new_client(key_for())
+    row = write(client, DATA, url=URL).json()["record"]
+    response = client.get(ALIAS + row["id"] + "/" + suffix, HTTP_ACCEPT=accept)
+    assert response.status_code == 200
+    assert response["Content-Type"] == "text/event-stream"
+    assert response["Cache-Control"] == "no-store"
+    assert b"event: completed" in b"".join(response.streaming_content)
 
 
-@pytest.fixture(autouse=True)
-def _isolated_db_fixture(monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.setenv("OPEN_NOTION_SIGNING_SECRET", "isolated-test-signing-secret-with-strong-entropy-32b!")
-    with connection.schema_editor() as editor:
-        existing = set(connection.introspection.table_names())
-        for mdl in ALL_MODELS:
-            if mdl._meta.db_table not in existing:
-                editor.create_model(mdl)
-                existing.add(mdl._meta.db_table)
-    for mdl in ALL_MODELS:
-        mdl.objects.all().delete()
-    yield
-    for mdl in ALL_MODELS:
-        mdl.objects.all().delete()
+def test_ledger_failure_rolls_back_every_write() -> None:
+    client = new_client(key_for())
+    with (
+        patch("posthog.open_notion_core.feature_api.append_usage_ledger", side_effect=RuntimeError("unavailable")),
+        pytest.raises(RuntimeError, match="unavailable"),
+    ):
+        write(client, DATA, url=URL)
+    assert not OpenNotionF01TraceState.objects.exists()
+    assert not OpenNotionUsageLedger.objects.exists()
+    assert not OpenNotionIdempotencyRecord.objects.exists()
+    assert write(client, DATA, url=URL).status_code == 201
 
 
-def _create_key(
-    tenant_id: str,
-    actor_id: str,
-    raw_key: str,
-    *,
-    permissions: list[str],
-    roles: list[str] | None = None,
-) -> dict[str, str]:
-    OpenNotionApiKey.objects.create(
-        tenant_id=tenant_id,
-        actor_id=actor_id,
-        key_prefix=raw_key[:8],
-        lookup_hash=sha256_hex(raw_key),
-        roles=roles or ["member"],
-        permissions=permissions,
-        is_active=True,
-    )
-    return {"HTTP_AUTHORIZATION": f"ApiKey {raw_key}"}
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_create() -> None:
+    key = key_for()
+    barrier = Barrier(2, timeout=15)
+
+    def send(_: int) -> str:
+        try:
+            client = new_client(key)
+            barrier.wait()
+            response = write(client, DATA, url=URL)
+            assert response.status_code == 201
+            return str(response.json()["record"]["id"])
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert len(set(pool.map(send, range(2)))) == 1
+    assert OpenNotionF01TraceState.objects.count() == 1
+    assert OpenNotionUsageLedger.objects.count() == 1
+    assert OpenNotionIdempotencyRecord.objects.count() == 1
 
 
-def test_f01_sql_ddl_schema_contract() -> None:
-    sql_path = Path(__file__).resolve().parents[1] / "migrations/f01_llm_trace_explorer.sql"
-    sql = sql_path.read_text(encoding="utf-8")
-    assert "CREATE TABLE IF NOT EXISTS open_notion_core_f01_state_f01" in sql
-    assert "tenant_id VARCHAR(128) NOT NULL" in sql
-    assert "version INTEGER NOT NULL DEFAULT 1" in sql
-    assert "domain_ref VARCHAR(128)" in sql
-    assert "CREATE INDEX IF NOT EXISTS" in sql
-    assert re.search(r"ON\s+open_notion_core_f01_state_f01\s*\(tenant_id", sql) is not None
-
-
-@override_settings(ROOT_URLCONF=__name__)
-def test_f01_unauthenticated_returns_401_and_no_store() -> None:
-    client = APIClient()
-    resp = client.get("/api/v2/open_notion/f01/traces/")
-    assert resp.status_code == 401
-    assert "no-store" in resp.get("Cache-Control", "")
-
-
-@override_settings(ROOT_URLCONF=__name__)
-def test_f01_missing_permission_returns_403() -> None:
-    headers = _create_key("tenant-a", "actor-no-perm", "on_f01_noperm_1234567890", permissions=["unrelated:scope"])
-    client = APIClient()
-    resp = client.get("/api/v2/open_notion/f01/traces/", **headers)
-    assert resp.status_code == 403
-
-
-@override_settings(ROOT_URLCONF=__name__)
-def test_f01_authorized_list_and_slug_alias_and_sse() -> None:
-    headers = _create_key(
-        "tenant-a",
-        "actor-admin",
-        "on_f01_admin_12345678901",
-        permissions=["open_notion:read", "open_notion:write", "open_notion:admin", "finance:read", "finance:write"],
-        roles=["admin", "finance"],
-    )
-    client = APIClient()
-    r1 = client.get("/api/v2/open_notion/f01/traces/", **headers)
-    assert r1.status_code == 200
-    assert "no-store" in r1.get("Cache-Control", "")
-
-    r2 = client.get("/api/v2/open_notion/llm-trace-agentic-span-explorer/", **headers)
-    assert r2.status_code == 200
-
-    r_sse = client.get("/api/v2/open_notion/f01/traces/?stream=true", **headers)
-    if "text/event-stream" not in r_sse.get("Content-Type", ""):
-        r_sse = client.get("/api/v2/open_notion/f01/traces/?stream=1", **headers)
-    assert r_sse.status_code == 200
-    assert "text/event-stream" in r_sse.get("Content-Type", "")
+def test_replay_progress_through_alias() -> None:
+    client = new_client(key_for())
+    row = write(client, DATA, url=URL).json()["record"]
+    detail = ALIAS + row["id"] + "/"
+    response = client.get(detail, HTTP_ACCEPT="text/event-stream")
+    chunks = list(response.streaming_content)
+    assert len(chunks) == 3 and chunks[0].startswith(b"id: ")
+    checkpoint = chunks[0].splitlines()[0].decode().removeprefix("id: ")
+    headers: dict[str, Any] = {"HTTP_ACCEPT": "text/event-stream", "HTTP_LAST_EVENT_ID": checkpoint}
+    assert list(client.get(detail, **headers).streaming_content) == chunks[1:]
+    assert write(client, {"expected_version": 1, "status": "reviewed"}, "e", detail, "patch").status_code == 200
+    assert client.get(detail, **headers).status_code == 400
