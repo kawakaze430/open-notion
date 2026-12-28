@@ -7,13 +7,12 @@ import time
 import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
-from typing import Any, Protocol, cast
+from typing import Any, cast
 
 from django.db import transaction
-from django.http import Http404
+from django.http import Http404, StreamingHttpResponse
 from django.http.response import HttpResponseBase
 from django.middleware.csrf import get_token
-from django.utils.module_loading import import_string
 
 from rest_framework import serializers
 from rest_framework.exceptions import APIException
@@ -38,7 +37,6 @@ from posthog.open_notion_core.auth_guard import (
     sha256_hex,
 )
 from posthog.open_notion_core.batch1_repository import Batch1Repository, VersionConflictError
-from posthog.open_notion_core.feature_results import MutationResult, Result, Row
 from posthog.open_notion_core.usage_views import (
     OpenNotionAuthentication,
     PageInput,
@@ -46,15 +44,8 @@ from posthog.open_notion_core.usage_views import (
     wants_stream,
 )
 
-__all__ = ["FeatureView", "Result", "Row", "frame"]
-
-
-class StreamFactory(Protocol):
-    def __call__(self, stream: Iterator[str], *, endpoint: str) -> HttpResponseBase: ...
-
-
-# Keep the isolated app independent of the project-wide DRF router and its plugin type graph.
-sse_streaming_response: StreamFactory = import_string("posthog.api.streaming.sse_streaming_response")
+Row = dict[str, Any]
+Result = tuple[Row, str, int, int]
 
 
 def frame(name: str, data: Row, event_id: str = "") -> str:
@@ -104,7 +95,9 @@ class FeatureView(APIView, ABC):
             return error_response(AuthGuardError(exc.status_code, exc.default_code, str(exc.detail)))
         return super().handle_exception(exc)
 
-    def finalize_response(self, request: Request, response: Response, *args: Any, **kwargs: Any) -> Response:
+    def finalize_response(
+        self, request: Request, response: HttpResponseBase, *args: Any, **kwargs: Any
+    ) -> HttpResponseBase:
         result = super().finalize_response(request, response, *args, **kwargs)
         result["Cache-Control"] = "no-store"
         return result
@@ -150,7 +143,8 @@ class FeatureView(APIView, ABC):
                 yield first
                 yield from events
 
-            response = sse_streaming_response(stream(), endpoint=self.feature)
+            response = StreamingHttpResponse(stream(), content_type="text/event-stream")
+            response["X-Accel-Buffering"] = "no"
         else:
             data["can_write"] = bool(principal.permissions & (PERMISSION_ALIASES["open_notion:write"] | {"*"}))
             response = no_store_response(data)
@@ -199,29 +193,29 @@ class FeatureView(APIView, ABC):
                 if replay is not None:
                     status, body = replay
                     return no_store_response(body, status)
-                result = self._mutate(who, target, key, data, str(request.method))
+                status, body, units, cost = self._mutate(who, target, key, data, str(request.method))
                 append_usage_ledger(
                     tenant_id=tenant,
                     actor_id=actor,
                     feature_id=self.feature,
-                    resource_id=target or result.body["record"]["id"],
-                    units_consumed=result.units,
-                    cost_usd_micros=result.cost,
+                    resource_id=target or body["record"]["id"],
+                    units_consumed=units,
+                    cost_usd_micros=cost,
                 )
-                save_idempotency(tenant, actor, route, key, data, result.status, result.body)
-                return no_store_response(result.body, result.status)
+                save_idempotency(tenant, actor, route, key, data, status, body)
+                return no_store_response(body, status)
         except (ValueError, OverflowError, RecursionError) as exc:
             raise serializers.ValidationError("Invalid or out-of-bounds feature payload.") from exc
 
     def _mutate(
         self, who: AuthenticatedPrincipal, target: str | None, key: str, data: Row, method: str
-    ) -> MutationResult:
+    ) -> tuple[int, Row, int, int]:
         tenant = who.tenant_id
         started = time.perf_counter()
         if method == "DELETE" and target:
             if not self.repo.soft_delete(tenant, target, expected_version=data["expected_version"]):
                 raise Http404
-            return MutationResult(200, {"feature_id": self.feature, "id": target, "deleted": True}, 0, 0)
+            return 200, {"feature_id": self.feature, "id": target, "deleted": True}, 0, 0
 
         if target:
             row = self.repo.get_for_tenant(tenant, target)
@@ -256,7 +250,7 @@ class FeatureView(APIView, ABC):
                 raise Http404 from exc
         else:
             saved = self.repo.create_record(idempotency_key=key, **fields)
-        return MutationResult(200 if target else 201, {"feature_id": self.feature, "record": saved}, units, cost)
+        return (200 if target else 201), {"feature_id": self.feature, "record": saved}, units, cost
 
     def service_key(self, data: Row) -> str:
         return self.service

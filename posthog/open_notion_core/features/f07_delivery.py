@@ -121,8 +121,8 @@ def _scrub_string(
         return "[REDACTED:ENCODED]"
     if re.fullmatch(r"[A-Za-z0-9_+/-]{8,}={0,2}", normalized):
         try:
-            decoded = base64.b64decode(normalized + "=" * (-len(normalized) % 4), altchars=b"-_", validate=True)
-            decoded_text = decoded.decode("utf-8")
+            raw_bytes = base64.b64decode(normalized + "=" * (-len(normalized) % 4), altchars=b"-_", validate=True)
+            decoded_text = raw_bytes.decode("utf-8")
         except ValueError:
             pass
         else:
