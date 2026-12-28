@@ -52,8 +52,10 @@ def decode_binary_frame(data: bytes, *, tenant: str) -> tuple[BinaryFrameType, d
         raise ValueError("Invalid frame header.")
     if size != len(data) - HEADER.size - FOOTER.size:
         raise ValueError("Invalid frame header.")
-    if zlib.crc32(data[:-FOOTER.size]) != FOOTER.unpack_from(data, len(data) - FOOTER.size)[0]:
+    start = HEADER.size
+    end = start + size
+    if zlib.crc32(data[:end]) != FOOTER.unpack_from(data, end)[0]:
         raise ValueError("Invalid frame checksum.")
-    body = json.loads(data[HEADER.size : -FOOTER.size])
+    body = json.loads(data[start:end])
     _validate(body, tenant)
     return BinaryFrameType(kind), body

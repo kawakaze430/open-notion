@@ -1,5 +1,6 @@
-import unittest
 from typing import Any
+
+import unittest
 
 from posthog.open_notion_core.features.f03_frames import BinaryFrameType, decode_binary_frame, encode_binary_frame
 

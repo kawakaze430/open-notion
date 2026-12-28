@@ -1,14 +1,13 @@
-import unittest
 from typing import Any
+
+import unittest
 
 from posthog.open_notion_core.features.f03_reconcile import reconcile_finops_deltas
 
 DELTA = {"provider": "p", "event_id": "evt", "tokens": 3, "node_id": "a", "lamport_clock": 4}
 
 
-def apply(
-    *deltas: dict[str, Any], previous: dict[str, Any] | None = None
-) -> tuple[dict[str, Any], str, int, int]:
+def apply(*deltas: dict[str, Any], previous: dict[str, Any] | None = None) -> tuple[dict[str, Any], str, int, int]:
     return reconcile_finops_deltas(
         tenant_id="a", period="2026-03", deltas=list(deltas), revenue_usd_micros=100, rates={"p": 7}, previous=previous
     )
