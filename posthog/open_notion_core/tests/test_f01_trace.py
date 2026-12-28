@@ -25,7 +25,7 @@ class TestTrace(unittest.TestCase):
             [{"span_id": 42}],
             [{"span_id": str(i)} for i in range(257)],
         ):
-            with self.subTest(spans=spans), self.assertRaises(ValueError):
+            with self.assertRaises(ValueError, msg=repr(spans)):
                 validate_span_dag(spans)
 
     def test_restart_from_persisted_checkpoint(self) -> None:
