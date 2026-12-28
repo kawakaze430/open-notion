@@ -1,127 +1,145 @@
-"""Isolated 4-layer regression & schema tests for R07-F03."""
+"""Exercise the production routes with migrated PostgreSQL and real credentials."""
 
 from __future__ import annotations
 
-import re
-import importlib
-from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from typing import Any
 
 import pytest
+from unittest.mock import patch
 
-from django.db import connection
-from django.test import override_settings
+from django.db import connections
 
 from rest_framework.test import APIClient
 
-from posthog.open_notion_core.auth_guard import sha256_hex
 from posthog.open_notion_core.feature_models.f03_models import OpenNotionF03FinOpsState
-from posthog.open_notion_core.feature_urls.f03_urls import urlpatterns as feature_urlpatterns
-from posthog.open_notion_core.models import (
-    OpenNotionApiKey,
-    OpenNotionCircuitBreakerState,
-    OpenNotionIdempotencyRecord,
-    OpenNotionRateLimitBucket,
-    OpenNotionUsageLedger,
-)
+from posthog.open_notion_core.models import OpenNotionApiKey, OpenNotionIdempotencyRecord, OpenNotionUsageLedger
+from posthog.open_notion_core.tests.test_usage_views import key_for, new_client, write
 
-# Verify feature module imports cleanly in isolation
-importlib.import_module("posthog.open_notion_core.features.f03_finops_margin")
-
-urlpatterns = list(feature_urlpatterns)
-
-ALL_MODELS: list[Any] = [
-    OpenNotionApiKey,
-    OpenNotionRateLimitBucket,
-    OpenNotionCircuitBreakerState,
-    OpenNotionIdempotencyRecord,
-    OpenNotionUsageLedger,
-    OpenNotionF03FinOpsState,
-]
-
+pytestmark = pytest.mark.django_db
+URL = "/api/v2/open_notion/f03/finops/"
+ALIAS = "/api/v2/open_notion/per-tenant-ai-cost-margin-finops/"
+DATA: dict[str, Any] = {
+    "period": "2026-01",
+    "deltas": [{"node_id": "x", "provider": "model", "event_id": "one", "lamport_clock": 1, "tokens": 4}],
+    "revenue_usd_micros": 100,
+}
 
 @pytest.fixture(autouse=True)
-def _isolated_db_fixture(monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.setenv("OPEN_NOTION_SIGNING_SECRET", "isolated-test-signing-secret-with-strong-entropy-32b!")
-    with connection.schema_editor() as editor:
-        existing = set(connection.introspection.table_names())
-        for mdl in ALL_MODELS:
-            if mdl._meta.db_table not in existing:
-                editor.create_model(mdl)
-                existing.add(mdl._meta.db_table)
-    for mdl in ALL_MODELS:
-        mdl.objects.all().delete()
-    yield
-    for mdl in ALL_MODELS:
-        mdl.objects.all().delete()
+def rates(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPEN_NOTION_FINOPS_RATES", '{"17":{"model":2}}')
 
 
-def _create_key(
-    tenant_id: str,
-    actor_id: str,
-    raw_key: str,
-    *,
-    permissions: list[str],
-    roles: list[str] | None = None,
-) -> dict[str, str]:
-    OpenNotionApiKey.objects.create(
-        tenant_id=tenant_id,
-        actor_id=actor_id,
-        key_prefix=raw_key[:8],
-        lookup_hash=sha256_hex(raw_key),
-        roles=roles or ["member"],
-        permissions=permissions,
-        is_active=True,
-    )
-    return {"HTTP_AUTHORIZATION": f"ApiKey {raw_key}"}
+def test_authentication_and_scopes() -> None:
+    response = APIClient().get(URL)
+    assert response.status_code == 401
+    assert response["Cache-Control"] == "no-store"
+    assert new_client(key_for(grant="unrelated:read")).get(URL).status_code == 403
+    assert write(new_client(key_for(grant="r07:read")), DATA, url=URL).status_code == 403
+    assert new_client(key_for()).get(URL + "?project_id=88").status_code == 403
 
 
-def test_f03_sql_ddl_schema_contract() -> None:
-    sql_path = Path(__file__).resolve().parents[1] / "migrations/f03_finops_margin.sql"
-    sql = sql_path.read_text(encoding="utf-8")
-    assert "CREATE TABLE IF NOT EXISTS open_notion_core_f03_state_f03" in sql
-    assert "tenant_id VARCHAR(128) NOT NULL" in sql
-    assert "version INTEGER NOT NULL DEFAULT 1" in sql
-    assert "domain_ref VARCHAR(128)" in sql
-    assert "CREATE INDEX IF NOT EXISTS" in sql
-    assert re.search(r"ON\s+open_notion_core_f03_state_f03\s*\(tenant_id", sql) is not None
+def test_replay_scopes_versioned_edits_and_deletion() -> None:
+    client = new_client(key_for())
+    created = write(client, DATA, url=URL)
+    assert created.status_code == 201
+    row = created.json()["record"]
+    assert row["version"] == 1
+    assert row["actor_id"] == "alice"
+    assert row["payload_json"]["cloudevent"]["type"] == "com.strataiq.r07.per_tenant_ai_cost_margin_finops.v1"
+    assert write(client, DATA, url=ALIAS).json() == created.json()
+    assert write(client, {**DATA, "schema_version": 1}, url=URL).status_code == 409
+    assert write(new_client(key_for(actor="bob")), DATA, url=URL).json()["record"]["id"] != row["id"]
+    assert OpenNotionUsageLedger.objects.count() == 2
+    page = client.get(URL + "?limit=1").json()
+    assert page["count"] == 1 and page["next_cursor"]
+    assert client.get(URL, {"cursor": page["next_cursor"]}).json()["count"] == 1
+    detail = URL + row["id"] + "/"
+    assert client.get(URL, {"id": row["id"]}).json()["record"] == row
+    assert new_client(key_for(tenant="99")).get(detail).status_code == 404
+    assert write(client, {"status": "reviewed"}, "bad", detail, "patch").status_code == 400
+    update = {"expected_version": 1, "status": "reviewed"}
+    edited = write(client, update, "edit", detail, "patch")
+    assert edited.status_code == 200 and edited.json()["record"]["version"] == 2
+    assert write(client, update, "edit", detail, "patch").json() == edited.json()
+    assert write(client, update, "stale", detail, "patch").status_code == 409
+    assert write(client, {"expected_version": 1}, "old", detail, "delete").status_code == 409
+    deleted = write(client, {"expected_version": 2}, "remove", detail, "delete")
+    assert deleted.status_code == 200 and deleted.json()["id"] == row["id"]
+    assert write(client, {"expected_version": 2}, "remove", detail, "delete").json() == deleted.json()
+    assert client.get(detail).status_code == 404
+    assert OpenNotionUsageLedger.objects.count() == 4
+    assert OpenNotionIdempotencyRecord.objects.count() == 4
+    OpenNotionApiKey.objects.filter(actor_id="alice").update(is_active=False)
+    assert write(client, DATA, url=URL).status_code == 401
 
 
-@override_settings(ROOT_URLCONF=__name__)
-def test_f03_unauthenticated_returns_401_and_no_store() -> None:
-    client = APIClient()
-    resp = client.get("/api/v2/open_notion/f03/finops/")
-    assert resp.status_code == 401
-    assert "no-store" in resp.get("Cache-Control", "")
+@pytest.mark.parametrize(
+    ("suffix", "accept"),
+    [("?stream=1", "application/json"), ("?stream=true", "application/json"), ("", "text/event-stream")],
+)
+def test_production_stream(suffix: str, accept: str) -> None:
+    client = new_client(key_for())
+    row = write(client, DATA, url=URL).json()["record"]
+    response = client.get(ALIAS + row["id"] + "/" + suffix, HTTP_ACCEPT=accept)
+    assert response.status_code == 200
+    assert response["Content-Type"] == "text/event-stream"
+    assert response["Cache-Control"] == "no-store"
+    assert b"event: completed" in b"".join(response.streaming_content)
 
 
-@override_settings(ROOT_URLCONF=__name__)
-def test_f03_missing_permission_returns_403() -> None:
-    headers = _create_key("tenant-a", "actor-no-perm", "on_f03_noperm_1234567890", permissions=["unrelated:scope"])
-    client = APIClient()
-    resp = client.get("/api/v2/open_notion/f03/finops/", **headers)
-    assert resp.status_code == 403
+def test_ledger_failure_rolls_back_every_write() -> None:
+    client = new_client(key_for())
+    with (
+        patch("posthog.open_notion_core.feature_api.append_usage_ledger", side_effect=RuntimeError("unavailable")),
+        pytest.raises(RuntimeError, match="unavailable"),
+    ):
+        write(client, DATA, url=URL)
+    assert not OpenNotionF03FinOpsState.objects.exists()
+    assert not OpenNotionUsageLedger.objects.exists()
+    assert not OpenNotionIdempotencyRecord.objects.exists()
+    assert write(client, DATA, url=URL).status_code == 201
 
 
-@override_settings(ROOT_URLCONF=__name__)
-def test_f03_authorized_list_and_slug_alias_and_sse() -> None:
-    headers = _create_key(
-        "tenant-a",
-        "actor-admin",
-        "on_f03_admin_12345678901",
-        permissions=["open_notion:read", "open_notion:write", "open_notion:admin", "finance:read", "finance:write"],
-        roles=["admin", "finance"],
-    )
-    client = APIClient()
-    r1 = client.get("/api/v2/open_notion/f03/finops/", **headers)
-    assert r1.status_code == 200
-    assert "no-store" in r1.get("Cache-Control", "")
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_create() -> None:
+    key = key_for()
+    barrier = Barrier(2, timeout=15)
 
-    r2 = client.get("/api/v2/open_notion/per-tenant-ai-cost-margin-finops/", **headers)
-    assert r2.status_code == 200
+    def send(_: int) -> str:
+        try:
+            client = new_client(key)
+            barrier.wait()
+            response = write(client, DATA, url=URL)
+            assert response.status_code == 201
+            return str(response.json()["record"]["id"])
+        finally:
+            connections.close_all()
 
-    r_sse = client.get("/api/v2/open_notion/f03/finops/?stream=true", **headers)
-    if "text/event-stream" not in r_sse.get("Content-Type", ""):
-        r_sse = client.get("/api/v2/open_notion/f03/finops/?stream=1", **headers)
-    assert r_sse.status_code == 200
-    assert "text/event-stream" in r_sse.get("Content-Type", "")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert len(set(pool.map(send, range(2)))) == 1
+    assert OpenNotionF03FinOpsState.objects.count() == 1
+    assert OpenNotionUsageLedger.objects.count() == 1
+    assert OpenNotionIdempotencyRecord.objects.count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_different_keys_for_one_spend_event() -> None:
+    callers = [key_for("alice"), key_for("bob")]
+    barrier = Barrier(2, timeout=15)
+
+    def send(index: int) -> None:
+        try:
+            client = new_client(callers[index])
+            barrier.wait()
+            assert write(client, DATA, f"key-{index}", URL).status_code == 201
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        list(workers.map(send, range(2)))
+    assert OpenNotionF03FinOpsState.objects.count() == 2
+    entries = list(OpenNotionUsageLedger.objects.order_by("sequence"))
+    assert [entry.cost_usd_micros for entry in entries] == [8, 0]
+    assert [entry.units_consumed for entry in entries] == [4, 0]

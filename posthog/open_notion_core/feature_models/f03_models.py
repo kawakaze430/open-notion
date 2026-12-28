@@ -14,6 +14,12 @@ class OpenNotionF03FinOpsState(OpenNotionFeatureStateBase):
         app_label = "open_notion_core"
         db_table = "open_notion_core_f03_state_f03"
         indexes = [
-            models.Index(fields=["tenant_id", "is_deleted", "created_at"], name="idx_on_f03_tenant_del_ts"),
-            models.Index(fields=["tenant_id", "idempotency_key"], name="idx_on_f03_tenant_idem"),
+            models.Index(fields=["tenant_id", "is_deleted", "-created_at"], name="idx_on_f03_tenant_del_ts"),
+            models.Index(
+                fields=["tenant_id", "actor_id", "idempotency_key"],
+                condition=models.Q(idempotency_key__isnull=False),
+                name="idx_on_f03_tenant_idem",
+            ),
+            models.Index(fields=["tenant_id", "domain_ref"], name="idx_on_f03_tenant_domain_ref"),
+            models.Index(fields=["tenant_id", "-risk_score", "-cost_usd_micros"], name="idx_on_f03_tenant_risk_cost"),
         ]
