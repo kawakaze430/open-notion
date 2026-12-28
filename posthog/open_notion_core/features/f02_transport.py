@@ -11,7 +11,7 @@ from typing import Any
 from django.core.handlers.wsgi import WSGIRequest
 from django.db import close_old_connections
 
-import grpc
+import grpc  # type: ignore[import-untyped]  # grpcio does not publish typing metadata.
 from rest_framework.request import Request
 
 from posthog.open_notion_core.auth_guard import AuthGuardError, authenticate_request

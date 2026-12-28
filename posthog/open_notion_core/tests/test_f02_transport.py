@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-import grpc
+import grpc  # type: ignore[import-untyped]  # grpcio does not publish typing metadata.
 
 from posthog.open_notion_core.features.f02_transport import METHOD, register_evaluator
 from posthog.open_notion_core.models import OpenNotionUsageLedger

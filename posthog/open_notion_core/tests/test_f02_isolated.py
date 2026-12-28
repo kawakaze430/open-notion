@@ -10,6 +10,7 @@ import pytest
 from unittest.mock import patch
 
 from django.db import connections
+from django.http import StreamingHttpResponse
 
 from rest_framework.test import APIClient
 
@@ -78,6 +79,7 @@ def test_production_stream(suffix: str, accept: str) -> None:
     assert response.status_code == 200
     assert response["Content-Type"] == "text/event-stream"
     assert response["Cache-Control"] == "no-store"
+    assert isinstance(response, StreamingHttpResponse)
     assert b"event: completed" in b"".join(response.streaming_content)
 
 
