@@ -95,9 +95,7 @@ class FeatureView(APIView, ABC):
             return error_response(AuthGuardError(exc.status_code, exc.default_code, str(exc.detail)))
         return super().handle_exception(exc)
 
-    def finalize_response(
-        self, request: Request, response: HttpResponseBase, *args: Any, **kwargs: Any
-    ) -> HttpResponseBase:
+    def finalize_response(self, request: Request, response: Response, *args: Any, **kwargs: Any) -> Response:
         result = super().finalize_response(request, response, *args, **kwargs)
         result["Cache-Control"] = "no-store"
         return result

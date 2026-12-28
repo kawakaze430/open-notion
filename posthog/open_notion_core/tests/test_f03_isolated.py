@@ -10,6 +10,7 @@ import pytest
 from unittest.mock import patch
 
 from django.db import connections
+from django.http import StreamingHttpResponse
 
 from rest_framework.test import APIClient
 
@@ -25,6 +26,7 @@ DATA: dict[str, Any] = {
     "deltas": [{"node_id": "x", "provider": "model", "event_id": "one", "lamport_clock": 1, "tokens": 4}],
     "revenue_usd_micros": 100,
 }
+
 
 @pytest.fixture(autouse=True)
 def rates(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -86,6 +88,7 @@ def test_production_stream(suffix: str, accept: str) -> None:
     assert response.status_code == 200
     assert response["Content-Type"] == "text/event-stream"
     assert response["Cache-Control"] == "no-store"
+    assert isinstance(response, StreamingHttpResponse)
     assert b"event: completed" in b"".join(response.streaming_content)
 
 
