@@ -33,7 +33,7 @@ class TestEvaluation(unittest.TestCase):
 
     def test_rejects_reorder_duplicate_and_corruption(self) -> None:
         for last in ({"sequence": 2}, {"chunk_id": "chunk-0"}, {"stream_checksum": "bad"}):
-            with self.subTest(last=last), self.assertRaises(ValueError):
+            with self.assertRaises(ValueError, msg=repr(last)):
                 list(stream_chunks([{"text": "a"}, {"text": "b", **last}], 2))
 
     def test_content_digest_independent_of_boundaries(self) -> None:
