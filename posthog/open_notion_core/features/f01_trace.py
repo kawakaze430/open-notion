@@ -133,9 +133,7 @@ def compile_trace_payload(
         "fallback_used": fallback_used,
     }
     if encrypt_metadata:
-        core_state["sealed_envelope"] = seal_sensitive_payload_aes256gcm(
-            {"spans": spans}, tenant_id=tenant_id
-        )
+        core_state["sealed_envelope"] = seal_sensitive_payload_aes256gcm({"spans": spans}, tenant_id=tenant_id)
     else:
         core_state["spans"] = spans
 
