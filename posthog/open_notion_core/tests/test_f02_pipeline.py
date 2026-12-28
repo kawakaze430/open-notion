@@ -1,8 +1,9 @@
 import hashlib
-import unittest
 from collections.abc import Iterator
 from concurrent.futures import CancelledError
 from typing import Any
+
+import unittest
 
 from posthog.open_notion_core.features.f02_pipeline import evaluate_streaming_chunks, stream_chunks
 
