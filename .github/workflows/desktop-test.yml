@@ -295,29 +295,11 @@ jobs:
               run: exit 1
 
     e2e:
-        # Live-model e2e for the @posthog/agent adapters (claude + codex). Runs only
-        # after the unit + Electron jobs pass — a red tree never reaches the
-        # gateway — and only when a products/desktop/packages/ file changed. Each arm still
-        # self-skips unless the POSTHOG_CODE_E2E_GATEWAY_PERSONAL_API_KEY secret is
-        # present (fork PRs never see it). Drives cheap models (claude-haiku-4-5 /
-        # gpt-5-mini), so a run is a handful of short turns.
+        # Exercise both adapters. The agent test runner starts a loopback gateway
+        # for CI without credentials, including forks. Keep the native binary guard.
         needs: [changes, unit-test, electron-test]
-        # Always run on any products/desktop/packages/ change (or a change to this workflow),
-        # once unit-test + electron-test have passed. There is intentionally NO
-        # gate on the gateway config being present: if the POSTHOG_CODE_E2E_*
-        # secret/vars are missing, the fail-loud guard
-        # (packages/agent/packages/agent/e2e/guard.e2e.test.ts) REDS the run rather than
-        # skipping to green. Fork PRs are skipped, since they never receive the
-        # gateway secret and would red spuriously.
-        #
-        # The merge queue is skipped as well. Trunk bases its shadow PR on a stale
-        # master, so the paths filter sees every file merged since that base and
-        # reports `packages` true for a PR that touches no packages file. These tests
-        # drive live models, so they measure model behavior rather than whether this
-        # batch merges cleanly, which is what a queue run is for. A model timeout there
-        # removes a PR that changes no desktop code from the queue. The PR's own run
-        # still covers every branch that really changes products/desktop/packages/.
-        if: ${{ !cancelled() && (github.repository == 'PostHog/posthog' || (github.event_name != 'push' && github.event_name != 'schedule')) &&((inputs.run-suite != '' && inputs.run-e2e == 'true') || (inputs.run-suite == '' && needs.changes.result == 'success' && (needs.changes.outputs.packages == 'true' || needs.changes.outputs.workflow == 'true'))) && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && !startsWith(github.head_ref, 'trunk-merge/') }}
+        # Exclude Trunk's shadow PRs, which use an unrelated set of changed paths.
+        if: ${{ !cancelled() && (github.repository == 'PostHog/posthog' || (github.event_name != 'push' && github.event_name != 'schedule')) &&((inputs.run-suite != '' && inputs.run-e2e == 'true') || (inputs.run-suite == '' && needs.changes.result == 'success' && (needs.changes.outputs.packages == 'true' || needs.changes.outputs.workflow == 'true'))) && !startsWith(github.head_ref, 'trunk-merge/') }}
         runs-on: ${{ github.repository == 'PostHog/posthog' && 'depot-ubuntu-24.04-4' || 'ubuntu-24.04' }}
         timeout-minutes: 30
         permissions:
@@ -383,13 +365,13 @@ jobs:
               # set) instead of letting the codex arm silently skip to green.
               run: node apps/code/scripts/download-binaries.mjs || echo "codex binary download failed; the binary guard test will red the run"
 
-            - name: Run live e2e (both adapters)
+            - name: Run gateway e2e (both adapters)
               working-directory: packages/agent
               run: pnpm --filter agent run test:e2e
               # The suite reads these POSTHOG_CODE_E2E_* names directly
               # (packages/agent/packages/agent/e2e/config.ts).
               env:
-                  POSTHOG_CODE_E2E_GATEWAY_PERSONAL_API_KEY: ${{ secrets.POSTHOG_CODE_E2E_GATEWAY_PERSONAL_API_KEY }}
+                  POSTHOG_CODE_E2E_GATEWAY_PERSONAL_API_KEY: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && secrets.POSTHOG_CODE_E2E_GATEWAY_PERSONAL_API_KEY || '' }}
                   POSTHOG_CODE_E2E_GATEWAY_URL: https://ai-gateway.us.posthog.com
                   POSTHOG_CODE_E2E_CLAUDE_MODEL: ${{ vars.POSTHOG_CODE_E2E_CLAUDE_MODEL }}
                   POSTHOG_CODE_E2E_CODEX_MODEL: ${{ vars.POSTHOG_CODE_E2E_CODEX_MODEL }}

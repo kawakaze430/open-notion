@@ -30,6 +30,7 @@ jobs:
         # Skip trunk-merge/**: requesting a review on the queue's throwaway PR
         # pings the client-libraries team for a copy nobody will look at.
         if: >-
+            github.repository == 'PostHog/posthog' &&
             !startsWith(github.head_ref, 'trunk-merge/') &&
             github.event.pull_request.head.repo.fork == false &&
             github.event.pull_request.base.ref == 'master' &&

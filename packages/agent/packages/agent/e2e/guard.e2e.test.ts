@@ -1,18 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { E2E } from "./config";
 
-/**
- * Fail-loud precondition for the live e2e suite. Without POSTHOG_CODE_E2E_GATEWAY_PERSONAL_API_KEY every
- * arm self-skips and `vitest run` exits 0 — a green run that tested nothing. This
- * one non-skipped test turns a missing token into a RED run.
- */
-describe("live e2e preconditions", () => {
+// Both modes must supply credentials so neither adapter can silently skip.
+describe("gateway e2e preconditions", () => {
   it("requires POSTHOG_CODE_E2E_GATEWAY_PERSONAL_API_KEY (else the suite would skip-to-green)", () => {
     expect(
       E2E.hasToken,
       "POSTHOG_CODE_E2E_GATEWAY_PERSONAL_API_KEY is not set — every adapter arm would skip and the run " +
         "would pass without testing anything. " +
-        "Set POSTHOG_CODE_E2E_GATEWAY_PERSONAL_API_KEY against a reachable POSTHOG_CODE_E2E_GATEWAY_URL.",
+        "Run pnpm test:e2e to start the local gateway or supply a live key and URL.",
     ).toBe(true);
   });
 
