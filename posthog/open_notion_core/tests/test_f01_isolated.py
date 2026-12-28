@@ -10,6 +10,7 @@ import pytest
 from unittest.mock import patch
 
 from django.db import connections
+from django.http import StreamingHttpResponse
 
 from rest_framework.test import APIClient
 
@@ -81,6 +82,7 @@ def test_production_stream(suffix: str, accept: str) -> None:
     assert response.status_code == 200
     assert response["Content-Type"] == "text/event-stream"
     assert response["Cache-Control"] == "no-store"
+    assert isinstance(response, StreamingHttpResponse)
     assert b"event: completed" in b"".join(response.streaming_content)
 
 
@@ -124,10 +126,13 @@ def test_replay_progress_through_alias() -> None:
     row = write(client, DATA, url=URL).json()["record"]
     detail = ALIAS + row["id"] + "/"
     response = client.get(detail, HTTP_ACCEPT="text/event-stream")
+    assert isinstance(response, StreamingHttpResponse)
     chunks = list(response.streaming_content)
     assert len(chunks) == 3 and chunks[0].startswith(b"id: ")
     checkpoint = chunks[0].splitlines()[0].decode().removeprefix("id: ")
     headers: dict[str, Any] = {"HTTP_ACCEPT": "text/event-stream", "HTTP_LAST_EVENT_ID": checkpoint}
-    assert list(client.get(detail, **headers).streaming_content) == chunks[1:]
+    resumed = client.get(detail, **headers)
+    assert isinstance(resumed, StreamingHttpResponse)
+    assert list(resumed.streaming_content) == chunks[1:]
     assert write(client, {"expected_version": 1, "status": "reviewed"}, "e", detail, "patch").status_code == 200
     assert client.get(detail, **headers).status_code == 400
