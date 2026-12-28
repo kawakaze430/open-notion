@@ -34,5 +34,5 @@ class TestReconciliation(unittest.TestCase):
         with self.assertRaises(ValueError):
             apply(DELTA, {**DELTA, "tokens": 42})
         for invalid in ({"provider": "z"}, {"cost_usd_micros": 1}, {"tokens": False}, {"tokens": 2**62}):
-            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+            with self.assertRaises(ValueError, msg=repr(invalid)):
                 apply({**DELTA, **invalid})
