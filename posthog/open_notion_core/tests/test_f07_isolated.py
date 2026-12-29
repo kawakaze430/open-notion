@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import secrets
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from typing import Any
@@ -46,7 +47,9 @@ def stream_cap(settings: Any) -> None:
 
 def _stream_chunks(response: object) -> list[bytes]:
     assert isinstance(response, StreamingHttpResponse)
-    return list(response.streaming_content)
+    chunks = response.streaming_content
+    assert isinstance(chunks, Iterator)
+    return list(chunks)
 
 
 def test_authenticated_stream_respects_capacity(settings: Any) -> None:
