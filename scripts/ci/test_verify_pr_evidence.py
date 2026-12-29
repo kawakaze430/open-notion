@@ -6,6 +6,8 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parent / "verify-pr-evidence.mjs"
 
 
@@ -52,3 +54,40 @@ def test_fails_closed_on_spoofable_header_and_toy_hash_and_closes_issue(tmp_path
     assert "toy-hash-fnv-or-md5" in res.stderr
     assert "hardcoded-signing-secret-fallback" in res.stderr
     assert "Closes #2" in res.stderr
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "{}",
+        "not json",
+        '{"total":"1","passed":1,"failed":0,"skipped":0}',
+        '{"total":1,"passed":1,"failed":-1,"skipped":0}',
+        '{"total":0,"passed":0,"failed":0,"skipped":0}',
+    ],
+)
+def test_report_requires_exact_real_counts(tmp_path: Path, body: str) -> None:
+    report = tmp_path / "counts"
+    report.write_text(body)
+    diff = tmp_path / "changes"
+    diff.write_text("+++ b/main.py\n+import math\n")
+    result = _run_gate("--test-report", str(report), "--diff", str(diff), "--commit-msg", "Part of #3")
+    assert result.returncode == 1
+    assert "report" in result.stderr
+
+
+def test_event_and_diff_are_enforced(tmp_path: Path) -> None:
+    event = tmp_path / "event"
+    report = tmp_path / "results"
+    diff = tmp_path / "changes"
+    report.write_text(json.dumps({"total": 7, "passed": 7, "failed": 0, "skipped": 0}))
+    event.write_text(json.dumps({"pull_request": {"title": "Feature", "body": "Fix #3"}}))
+    diff.write_text("+++ b/posthog/open_notion_core/views.py\n+import math\n")
+    args = ("--test-report", str(report), "--diff", str(diff), "--event", str(event), "--commit-msg", "Part of #2")
+    assert _run_gate(*args).returncode == 1
+    event.write_text(json.dumps({"pull_request": {"title": "Feature", "body": "Part of #3"}}))
+    assert _run_gate(*args).returncode == 0
+    diff.write_text("")
+    assert _run_gate(*args).returncode == 1
+    diff.write_text("+++ b/.github/workflows/open-notion.yml\n+ continue-on-error: true\n")
+    assert "workflow-continue-on-error" in _run_gate(*args).stderr

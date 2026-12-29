@@ -5,10 +5,8 @@ import type { Adapter } from "@posthog/agent-contracts";
 export type { Adapter };
 
 /**
- * Live e2e configuration, resolved entirely from the environment so no secret is
- * committed. Needs an ai-gateway and a `phs_` key in `POSTHOG_CODE_E2E_GATEWAY_PERSONAL_API_KEY`; sends
- * `X-PostHog-Product: ci` so e2e traffic is attributed to its own product.
- * Without the token every arm self-skips.
+ * The runner supplies a loopback URL and temporary key when no live key is
+ * configured. Live requests send X-PostHog-Product: ci for usage attribution.
  */
 // `||` not `??`: CI sets unset vars to "" which should fall back to the default.
 const GATEWAY_URL =

@@ -39,6 +39,8 @@ const OPTIONS = { kind: 'transactional-email', claimRetry: { initialDelayMs: 0, 
 type Recorded = { output: string; message: IngestionOutputMessage }
 
 describe('insertIntakeBatch', () => {
+    // Keep the trigger inside the status retention window but distinct from the claim time.
+    const triggerDay = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
     let pool: Pool
     let manager: CyclotronV2Manager
     let recorded: Recorded[]
@@ -106,7 +108,7 @@ describe('insertIntakeBatch', () => {
                 event: {
                     uuid: new UUIDT().toString(),
                     event: '$transactional_email',
-                    timestamp: '2026-11-12T10:00:00.000Z',
+                    timestamp: `${triggerDay}T10:00:00.000Z`,
                     properties: { to: overrides.to ?? 'ada@example.com' },
                 },
                 actionStepCount: 0,
@@ -252,7 +254,7 @@ describe('insertIntakeBatch', () => {
         await insertIntakeBatch([send({ id }).message], services, OPTIONS)
 
         expect(emailStatuses()).toEqual([
-            expect.objectContaining({ message_id: id, status: 'queued', created_at: '2026-11-12 10:00:00.000000' }),
+            expect.objectContaining({ message_id: id, status: 'queued', created_at: `${triggerDay} 10:00:00.000000` }),
         ])
     })
 

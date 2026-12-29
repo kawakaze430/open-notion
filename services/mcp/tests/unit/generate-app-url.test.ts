@@ -59,6 +59,7 @@ describe('generate-app-url', () => {
         ['/feature_flags/{id}', { id: '42' }, '/feature-flags/42'],
         ['/feature-flags/{id}', { id: '42' }, '/feature-flags/42'],
         ['/feature_flags', {}, '/feature-flags'],
+        ['/open-notion', {}, '/open-notion'],
         [
             '/ai-evals/evaluations/offline/experiments?tab=datasets',
             {},

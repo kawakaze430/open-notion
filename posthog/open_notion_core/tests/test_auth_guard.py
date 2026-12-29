@@ -8,32 +8,12 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import time_machine
 
-import django
-from django.conf import settings
-
-if not settings.configured:
-    settings.configure(
-        DEBUG=True,
-        SECRET_KEY="test-only-django-settings-key-not-used-for-signing",
-        DATABASES={"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}},
-        INSTALLED_APPS=[
-            "django.contrib.contenttypes",
-            "django.contrib.auth",
-            "rest_framework",
-            "posthog.open_notion_core",
-        ],
-        DEFAULT_AUTO_FIELD="django.db.models.BigAutoField",
-        USE_TZ=True,
-        TIME_ZONE="UTC",
-    )
-    django.setup()
-
-from django.db import connection
 from django.utils import timezone
 
 from rest_framework.request import Request
-from rest_framework.test import APIRequestFactory, force_authenticate
+from rest_framework.test import APIRequestFactory
 
 from posthog.open_notion_core.auth_guard import (
     SIGNING_SECRET_ENV,
@@ -50,47 +30,18 @@ from posthog.open_notion_core.auth_guard import (
     sha256_hex,
     sign_bearer_token,
 )
-from posthog.open_notion_core.models import (
-    OpenNotionApiKey,
-    OpenNotionCircuitBreakerState,
-    OpenNotionIdempotencyRecord,
-    OpenNotionRateLimitBucket,
-    OpenNotionTenantMembership,
-    OpenNotionUsageLedger,
-)
+from posthog.open_notion_core.models import OpenNotionApiKey, OpenNotionTenantMembership
 
-CORE_MODELS: list[type[Any]] = [
-    OpenNotionApiKey,
-    OpenNotionTenantMembership,
-    OpenNotionIdempotencyRecord,
-    OpenNotionRateLimitBucket,
-    OpenNotionCircuitBreakerState,
-    OpenNotionUsageLedger,
-]
+pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture(autouse=True)
-def _db_schema_and_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    existing = set(connection.introspection.table_names())
-    with connection.schema_editor() as editor:
-        for model in CORE_MODELS:
-            if model._meta.db_table not in existing:
-                editor.create_model(model)
-    for model in CORE_MODELS:
-        model.objects.all().delete()
-    monkeypatch.setenv(SIGNING_SECRET_ENV, "prod-test-signing-secret-at-least-32-bytes-long-ok")
-
-
-def _make_req(headers: dict[str, str] | None = None, user: object | None = None) -> Request:
+def _make_req(headers: dict[str, str] | None = None, user: Any = None) -> Request:
     factory = APIRequestFactory()
     django_req = factory.get("/api/v2/open_notion/test", HTTP_ACCEPT="application/json")
     for k, v in (headers or {}).items():
         django_req.META[f"HTTP_{k.upper().replace('-', '_')}"] = v
     if user is not None:
-        force_authenticate(django_req, user=user)
-        req = Request(django_req)
-        req._user = user
-        return req
+        django_req.user = user
     return Request(django_req)
 
 
@@ -103,6 +54,7 @@ def test_rejects_every_spoofable_identity_header() -> None:
         assert exc.value.code == "spoofable_identity_header_rejected"
 
 
+@time_machine.travel("2026-02-01T00:00:00Z", tick=False)
 def test_api_key_authentication_success_and_revoked_and_expired() -> None:
     raw_key = "on_live_valid_secret_key_0123456789abcdef"
     key = OpenNotionApiKey.objects.create(
@@ -133,12 +85,16 @@ def test_api_key_authentication_success_and_revoked_and_expired() -> None:
         )
     assert cross.value.status_code == 403
 
-    # Expired denied with 401
-    key.expires_at = timezone.now() - timedelta(seconds=5)
+    key.expires_at = timezone.now() + timedelta(microseconds=1)
     key.save(update_fields=["expires_at"])
-    with pytest.raises(AuthGuardError) as expired:
-        authenticate_request(_make_req(headers={"Authorization": f"ApiKey {raw_key}"}))
-    assert expired.value.status_code == 401
+    assert authenticate_request(_make_req(headers={"Authorization": f"ApiKey {raw_key}"})) == principal
+    for elapsed in (timedelta(0), timedelta(seconds=5)):
+        key.expires_at = timezone.now() - elapsed
+        key.save(update_fields=["expires_at"])
+        with pytest.raises(AuthGuardError) as expired:
+            authenticate_request(_make_req(headers={"Authorization": f"ApiKey {raw_key}"}))
+        assert expired.value.status_code == 401
+        assert expired.value.code == "expired_api_key"
 
     # Revoked denied with 401
     key.expires_at = None
@@ -178,7 +134,8 @@ def test_bearer_hmac_token_and_fail_closed_missing_secret(monkeypatch: pytest.Mo
     assert cfg_err.value.status_code == 503
 
 
-def test_django_session_authentication_and_missing_credentials() -> None:
+def test_django_session_authentication_and_missing_credentials(settings: Any) -> None:
+    settings.OPEN_NOTION_SESSION_AUTHENTICATION = "rest_framework.authentication.SessionAuthentication"
     # Unauthenticated fails with 401
     with pytest.raises(AuthGuardError) as anon:
         authenticate_request(_make_req())
@@ -191,7 +148,7 @@ def test_django_session_authentication_and_missing_credentials() -> None:
         permissions=["r07:read"],
         is_active=True,
     )
-    fake_user = SimpleNamespace(id=42, is_authenticated=True)
+    fake_user = SimpleNamespace(pk=42, is_authenticated=True, is_active=True)
     principal = authenticate_request(_make_req(user=fake_user), required_permission="r07:read")
     assert principal.auth_method == "django_session"
     assert principal.tenant_id == "tenant-gamma"
@@ -221,11 +178,11 @@ def test_rate_limiter_circuit_breaker_idempotency_ledger_and_no_store() -> None:
     assert check_circuit_breaker("t1", "llm-router") == "closed"
 
     # Idempotency replay & conflict
-    save_idempotency("t1", "r07-f01:create", "idem-1", {"name": "a"}, 201, {"id": "123"})
-    replayed = check_idempotency("t1", "r07-f01:create", "idem-1", {"name": "a"})
+    save_idempotency("t1", "actor", "r07-f01:create", "idem-1", {"name": "a"}, 201, {"id": "123"})
+    replayed = check_idempotency("t1", "actor", "r07-f01:create", "idem-1", {"name": "a"})
     assert replayed == (201, {"id": "123"})
     with pytest.raises(AuthGuardError) as conflict:
-        check_idempotency("t1", "r07-f01:create", "idem-1", {"name": "different"})
+        check_idempotency("t1", "actor", "r07-f01:create", "idem-1", {"name": "different"})
     assert conflict.value.status_code == 409
 
     # Immutable usage ledger & no-store header
