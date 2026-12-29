@@ -1,5 +1,6 @@
-import unittest
 from typing import Any
+
+import unittest
 
 from posthog.open_notion_core.features.f11_buffer import otlp_window, sample_telemetry_window
 
