@@ -14,6 +14,12 @@ class OpenNotionF10AiRoutingTraceState(OpenNotionFeatureStateBase):
         app_label = "open_notion_core"
         db_table = "open_notion_ai_routing_traces_f10"
         indexes = [
-            models.Index(fields=["tenant_id", "is_deleted", "created_at"], name="idx_on_f10_tenant_del_ts"),
-            models.Index(fields=["tenant_id", "idempotency_key"], name="idx_on_f10_tenant_idem"),
+            models.Index(fields=["tenant_id", "is_deleted", "-created_at"], name="idx_on_f10_tenant_del_ts"),
+            models.Index(
+                fields=["tenant_id", "actor_id", "idempotency_key"],
+                condition=models.Q(idempotency_key__isnull=False),
+                name="idx_on_f10_tenant_idem",
+            ),
+            models.Index(fields=["tenant_id", "domain_ref"], name="idx_on_f10_tenant_domain_ref"),
+            models.Index(fields=["tenant_id", "-risk_score", "-cost_usd_micros"], name="idx_on_f10_tenant_risk_cost"),
         ]
