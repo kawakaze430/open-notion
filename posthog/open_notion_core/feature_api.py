@@ -7,12 +7,13 @@ import time
 import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from django.db import transaction
 from django.http import Http404
 from django.http.response import HttpResponseBase
 from django.middleware.csrf import get_token
+from django.utils.module_loading import import_string
 
 from rest_framework import serializers
 from rest_framework.exceptions import APIException
@@ -23,7 +24,6 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from posthog.api.streaming import sse_streaming_response
 from posthog.open_notion_core.auth_guard import (
     PERMISSION_ALIASES,
     AuthenticatedPrincipal,
@@ -47,6 +47,14 @@ from posthog.open_notion_core.usage_views import (
 )
 
 __all__ = ["FeatureView", "Result", "Row", "frame"]
+
+
+class StreamFactory(Protocol):
+    def __call__(self, stream: Iterator[str], *, endpoint: str) -> HttpResponseBase: ...
+
+
+# Keep the isolated app independent of the project-wide DRF router and its plugin type graph.
+sse_streaming_response: StreamFactory = import_string("posthog.api.streaming.sse_streaming_response")
 
 
 def frame(name: str, data: Row, event_id: str = "") -> str:

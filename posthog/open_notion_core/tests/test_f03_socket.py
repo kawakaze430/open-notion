@@ -14,13 +14,10 @@ from posthog.open_notion_core.tests.test_usage_views import key_for
 
 def _session(auth: str, *frames: bytes) -> list[dict[str, Any]]:
     scope = {"type": "websocket", "path": PATH, "headers": [(b"authorization", auth.encode())]}
-    incoming = iter(
-        [
-            {"type": "websocket.connect"},
-            *[{"type": "websocket.receive", "bytes": frame} for frame in frames],
-            {"type": "websocket.disconnect"},
-        ]
-    )
+    messages: list[dict[str, Any]] = [{"type": "websocket.connect"}]
+    messages.extend({"type": "websocket.receive", "bytes": frame} for frame in frames)
+    messages.append({"type": "websocket.disconnect"})
+    incoming = iter(messages)
     sent: list[dict[str, Any]] = []
 
     async def receive() -> dict[str, Any]:
