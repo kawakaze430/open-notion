@@ -196,3 +196,16 @@ def test_expired_approval(partners: list[dict[str, Any]]) -> None:
     decision = {"decision": "approved", "expected_version": 1}
     assert write(client, decision, "late", detail, "patch").status_code == 409
     assert not partners
+
+
+@pytest.mark.parametrize(("grant_id", "status"), [(None, 400), (123, 400), ("not-a-uuid", 404)])
+def test_invalid_grant_never_executes_or_reserves_key(
+    partners: list[dict[str, Any]], grant_id: object, status: int
+) -> None:
+    client = new_client(key_for())
+    assert write(client, {**DATA, "approval_id": grant_id}, url=URL).status_code == status
+    assert not partners
+    assert not OpenNotionF12McpInvocationState.objects.exists()
+    assert not OpenNotionUsageLedger.objects.exists()
+    assert not OpenNotionIdempotencyRecord.objects.exists()
+    assert write(client, DATA, url=URL).status_code == 201

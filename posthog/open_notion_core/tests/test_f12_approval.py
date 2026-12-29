@@ -1,5 +1,6 @@
-import unittest
 from typing import Any
+
+import unittest
 
 from posthog.open_notion_core.features.f12_approval import binding, transition, validate_tool
 

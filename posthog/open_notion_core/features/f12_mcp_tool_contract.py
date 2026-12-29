@@ -122,9 +122,12 @@ class TypedMcpServerToolSchemaContractView(FeatureView):
         if degraded:
             raise AuthGuardError(503, "mcp_unavailable", "Retry when the tool service recovers.")
         if required:
+            grant_id = record_key(data.get("approval_id"))
+            if grant_id is None:
+                raise ValueError("Missing approval ID.")
             grant = (
                 OpenNotionF12McpInvocationState.objects.select_for_update()
-                .filter(tenant_id=who.tenant_id, id=record_key(data["approval_id"]), is_deleted=False)
+                .filter(tenant_id=who.tenant_id, id=grant_id, is_deleted=False)
                 .first()
             )
             if not grant or grant.payload_json["binding"] != fingerprint:

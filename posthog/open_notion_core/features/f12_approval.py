@@ -6,8 +6,8 @@ import re
 import hmac
 import json
 import hashlib
-from typing import Any
 from importlib import import_module
+from typing import Any
 
 from posthog.open_notion_core.feature_results import Row
 
