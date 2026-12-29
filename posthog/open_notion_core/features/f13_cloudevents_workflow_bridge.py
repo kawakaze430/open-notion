@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import hmac
 import time
+import uuid
 from urllib.parse import urlsplit
 
 from django.db import transaction
@@ -56,32 +57,52 @@ def _send(payload: Row) -> bool:
         return False
 
 
+LEASE_SECONDS = 30
+
+
+def _save_delivery(row: OpenNotionF13CloudEventsOutboxState, payload: Row) -> None:
+    row.payload_json = payload
+    row.audit_checksum = checksum(payload)
+    row.version += 1
+    row.save(update_fields=["payload_json", "version", "audit_checksum", "updated_at"])
+
+
+@transaction.atomic
+def _claim(tenant: str) -> OpenNotionF13CloudEventsOutboxState | None:
+    # A soft delete hides the audit view but does not cancel committed deliveries.
+    now = int(time.time())
+    row = (
+        OpenNotionF13CloudEventsOutboxState.objects.select_for_update(skip_locked=True)
+        .filter(tenant_id=tenant, payload_json__outbox_state="enqueued", payload_json__next_attempt__lte=now)
+        .order_by("created_at", "id")
+        .first()
+    )
+    if row is not None:
+        _save_delivery(row, {**row.payload_json, "lease": uuid.uuid4().hex, "next_attempt": now + LEASE_SECONDS})
+    return row
+
+
+@transaction.atomic
+def _finish(claim: OpenNotionF13CloudEventsOutboxState, accepted: bool) -> bool:
+    row = OpenNotionF13CloudEventsOutboxState.objects.select_for_update().get(tenant_id=claim.tenant_id, pk=claim.pk)
+    if row.payload_json.get("lease") != claim.payload_json["lease"]:
+        return False
+    del row.payload_json["lease"]
+    _save_delivery(row, outcome(row.payload_json, accepted, int(time.time())))
+    return accepted
+
+
 def dispatch_pending(tenant: str, limit: int = 20) -> int:
-    """Send at least once with a stable receiver key, including after process death."""
+    """Send outside the row lock. An expired lease allows another worker to recover the same event."""
     if not 1 <= limit <= 100:
         raise ValueError("Invalid dispatch limit.")
     delivered = 0
     for _ in range(limit):
-        with transaction.atomic():
-            # Deleting an audit view cannot discard an already committed delivery obligation.
-            row = (
-                OpenNotionF13CloudEventsOutboxState.objects.select_for_update(skip_locked=True)
-                .filter(
-                    tenant_id=tenant,
-                    payload_json__outbox_state="enqueued",
-                    payload_json__next_attempt__lte=int(time.time()),
-                )
-                .order_by("created_at", "id")
-                .first()
-            )
-            if row is None:
-                break
-            accepted = _send(row.payload_json)
-            row.payload_json = outcome(row.payload_json, accepted, int(time.time()))
-            row.audit_checksum = checksum(row.payload_json)
-            row.version += 1
-            row.save(update_fields=["payload_json", "version", "audit_checksum", "updated_at"])
-            delivered += int(accepted)
+        claim = _claim(tenant)
+        if claim is None:
+            break
+        accepted = _send(claim.payload_json)
+        delivered += int(_finish(claim, accepted))
     return delivered
 
 

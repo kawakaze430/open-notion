@@ -8,15 +8,16 @@ from threading import Barrier
 from typing import Any
 
 import pytest
+import time_machine
 from unittest.mock import patch
 
-from django.db import connections
+from django.db import connection, connections
 from django.http import StreamingHttpResponse
 
 from rest_framework.test import APIClient
 
 from posthog.open_notion_core.feature_models.f13_models import OpenNotionF13CloudEventsOutboxState
-from posthog.open_notion_core.features.f13_cloudevents_workflow_bridge import dispatch_pending
+from posthog.open_notion_core.features.f13_cloudevents_workflow_bridge import LEASE_SECONDS, dispatch_pending
 from posthog.open_notion_core.models import OpenNotionApiKey, OpenNotionIdempotencyRecord, OpenNotionUsageLedger
 from posthog.open_notion_core.tests.test_usage_views import key_for, new_client, write
 
@@ -150,6 +151,7 @@ def test_concurrent_create() -> None:
     assert OpenNotionIdempotencyRecord.objects.count() == 1
 
 
+@pytest.mark.django_db(transaction=True)
 def test_crash_after_send_reuses_receiver_key_and_prevents_duplicate_enqueue() -> None:
     client = new_client(key_for())
     data = {**DATA, "event_id": "evt_12"}
@@ -157,15 +159,17 @@ def test_crash_after_send_reuses_receiver_key_and_prevents_duplicate_enqueue() -
     event_id = record["payload_json"]["outbound_cloudevent"]["id"]
     assert write(client, data, "other", URL).status_code == 409
     assert OpenNotionUsageLedger.objects.count() == 1
-    with patch(MODULE + ".requests.post") as send:
+    with patch(MODULE + ".requests.post") as send, time_machine.travel(1800000000, tick=False) as clock:
         send.return_value.status_code = 200
         send.return_value.json.return_value = {"id": event_id, "accepted": True}
         assert dispatch_pending("other") == 0
         with (
-            patch.object(OpenNotionF13CloudEventsOutboxState, "save", side_effect=RuntimeError("crash")),
+            patch(MODULE + ".outcome", side_effect=RuntimeError("crash")),
             pytest.raises(RuntimeError, match="crash"),
         ):
             dispatch_pending("17")
+        assert dispatch_pending("17") == 0
+        clock.shift(LEASE_SECONDS)
         assert dispatch_pending("17") == 1
         assert dispatch_pending("17") == 0
         first, second = send.call_args_list
@@ -195,3 +199,27 @@ def test_dead_letter_and_versioned_replay() -> None:
         send.return_value.json.return_value = {"id": event_id, "accepted": True}
         assert dispatch_pending("17") == 1
         assert send.call_count == 2
+
+
+@pytest.mark.django_db(transaction=True)
+def test_late_failure_cannot_overwrite_recovered_delivery() -> None:
+    client = new_client(key_for())
+    row = write(client, DATA, url=URL).json()["record"]
+    with time_machine.travel(1800000000, tick=False) as clock:
+
+        def late_response(payload: dict[str, Any]) -> bool:
+            assert not connection.in_atomic_block
+            assert dispatch_pending("17", 1) == 0
+            clock.shift(LEASE_SECONDS)
+            with patch(MODULE + "._send", return_value=True) as retry:
+                assert dispatch_pending("17", 1) == 1
+                assert retry.call_args.args[0]["outbound_cloudevent"] == payload["outbound_cloudevent"]
+            return False
+
+        with patch(MODULE + "._send", side_effect=late_response):
+            assert dispatch_pending("17", 1) == 0
+    final = client.get(URL + row["id"] + "/").json()["record"]["payload_json"]
+    assert final["outbox_state"] == "delivered"
+    assert final["attempts"] == 1
+    assert "lease" not in final
+    assert OpenNotionUsageLedger.objects.count() == 1

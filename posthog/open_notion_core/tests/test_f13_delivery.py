@@ -1,6 +1,7 @@
 import hmac
-import unittest
 from typing import Any
+
+import unittest
 
 from posthog.open_notion_core.features.f13_delivery import canonical, enqueue_cloudevent_workflow, outcome, replay
 
@@ -37,6 +38,12 @@ class TestEnvelope(unittest.TestCase):
             replay(delivered)
 
     def test_reject_invalid_deliveries(self) -> None:
-        for fields in ({"max_retries": True}, {"event_source": ""}, {"event_data": []}, {"event_id": None}):
+        invalid: list[dict[str, Any]] = [
+            {"max_retries": True},
+            {"event_source": ""},
+            {"event_data": []},
+            {"event_id": None},
+        ]
+        for fields in invalid:
             with self.assertRaises(ValueError):
                 enqueue_cloudevent_workflow("17", "alice", "a", {**DATA, **fields}, False, b"k" * 32)
