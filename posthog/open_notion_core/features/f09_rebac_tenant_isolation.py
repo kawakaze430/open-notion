@@ -100,6 +100,8 @@ class R22AuthzedRebacTenantIsolationView(FeatureView):
     def check_permissions(self, request: Request) -> None:
         super().check_permissions(request)
         who = request.auth
+        if not isinstance(who, AuthenticatedPrincipal):
+            raise AuthGuardError(403, "access_denied", "A project identity is required.")
         data = request.data if request.method == "POST" else {}
         if not isinstance(data, dict):
             raise AuthGuardError(400, "invalid_body", "Expected an object.")
