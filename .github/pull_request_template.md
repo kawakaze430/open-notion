@@ -124,9 +124,10 @@
 -->
 
 ## open-notion 4-Layer Production Checklist
-- [ ] Layer 1: Django ORM models + PostgreSQL `CREATE TABLE IF NOT EXISTS` SQL migration + live ORM repositories (zero in-memory adapters)
+
+- [ ] Layer 1: Django ORM models + PostgreSQL `DDL` SQL migration + live ORM repositories (zero in-memory adapters)
 - [ ] Layer 2: Real cryptography (`SHA-256`/`HMAC-SHA256`/`AES-256-GCM`) + full domain invariants
 - [ ] Layer 3: Centralized fail-closed auth (`posthog/open_notion_core/auth_guard.py`) + validated REST routes + roadmap slug alias
 - [ ] Layer 4: Mounted interactive React/TS CRUD UI + positive/negative regression tests (0 failed, 0 skipped)
 - [ ] `node scripts/ci/verify-pr-evidence.mjs --test-report <report.json>` PASSED
-- [ ] References `Part of #2` or `Part of #3` (NEVER `Closes #2` / `Fixes #2`)
+- [ ] References `Part of #2` or `Part of #3` without closing either roadmap tracker
