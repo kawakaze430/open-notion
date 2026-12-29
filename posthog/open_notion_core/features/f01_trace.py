@@ -12,6 +12,8 @@ from typing import Any
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from posthog.open_notion_core.feature_results import Result
+
 
 class TraceKeyUnavailable(Exception):
     """The dedicated trace key is unavailable or invalid."""
@@ -93,7 +95,7 @@ def compile_trace_payload(
     spans: list[dict[str, Any]],
     encrypt_metadata: bool = False,
     fallback_used: bool = False,
-) -> tuple[dict[str, Any], str, int, int]:
+) -> Result:
     """Compile deterministic span DAG state, SHA-256 audit checksum, and CloudEvents 1.0 envelope."""
     if not isinstance(trace_name, str) or not trace_name.strip() or len(trace_name) > 128:
         raise ValueError("Invalid trace name.")
@@ -149,7 +151,7 @@ def compile_trace_payload(
         "datacontenttype": "application/json",
         "data": {"span_count": len(spans), "total_tokens": total_tokens, "audit_checksum": checksum},
     }
-    return core_state, checksum, total_tokens, total_cost_micros
+    return Result(core_state, checksum, total_tokens, total_cost_micros)
 
 
 def resume_progress(record: dict[str, Any], last_event_id: str = "") -> Iterator[dict[str, Any]]:

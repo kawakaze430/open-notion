@@ -27,6 +27,23 @@ DATA: dict[str, Any] = {
 }
 
 
+@pytest.fixture(autouse=True)
+def stream_cap(settings: Any) -> None:
+    settings.SSE_MAX_CONCURRENT_STREAMS_PER_PROCESS = 8
+
+
+def _stream_chunks(response: object) -> list[bytes]:
+    assert isinstance(response, StreamingHttpResponse)
+    return list(response.streaming_content)
+
+
+def test_authenticated_stream_respects_capacity(settings: Any) -> None:
+    settings.SSE_MAX_CONCURRENT_STREAMS_PER_PROCESS = 0
+    response = new_client(key_for()).get(URL, HTTP_ACCEPT="text/event-stream")
+    assert response.status_code == 503
+    assert response.has_header("Retry-After")
+
+
 def test_authentication_and_scopes() -> None:
     response = APIClient().get(URL)
     assert response.status_code == 401
@@ -82,8 +99,7 @@ def test_production_stream(suffix: str, accept: str) -> None:
     assert response.status_code == 200
     assert response["Content-Type"] == "text/event-stream"
     assert response["Cache-Control"] == "no-store"
-    assert isinstance(response, StreamingHttpResponse)
-    assert b"event: completed" in b"".join(response.streaming_content)
+    assert b"event: completed" in b"".join(_stream_chunks(response))
 
 
 def test_ledger_failure_rolls_back_every_write() -> None:
@@ -126,13 +142,28 @@ def test_replay_progress_through_alias() -> None:
     row = write(client, DATA, url=URL).json()["record"]
     detail = ALIAS + row["id"] + "/"
     response = client.get(detail, HTTP_ACCEPT="text/event-stream")
-    assert isinstance(response, StreamingHttpResponse)
-    chunks = list(response.streaming_content)
+    chunks = _stream_chunks(response)
     assert len(chunks) == 3 and chunks[0].startswith(b"id: ")
     checkpoint = chunks[0].splitlines()[0].decode().removeprefix("id: ")
     headers: dict[str, Any] = {"HTTP_ACCEPT": "text/event-stream", "HTTP_LAST_EVENT_ID": checkpoint}
     resumed = client.get(detail, **headers)
-    assert isinstance(resumed, StreamingHttpResponse)
-    assert list(resumed.streaming_content) == chunks[1:]
+    assert _stream_chunks(resumed) == chunks[1:]
     assert write(client, {"expected_version": 1, "status": "reviewed"}, "e", detail, "patch").status_code == 200
     assert client.get(detail, **headers).status_code == 400
+
+
+@pytest.mark.parametrize(
+    "spans",
+    [
+        [{"span_id": "x", "parent_span_id": "unknown"}],
+        [{"span_id": "x", "parent_span_id": "y"}, {"span_id": "y", "parent_span_id": "x"}],
+        [{"span_id": "x"}, {"span_id": "x"}],
+    ],
+)
+def test_bad_graph_leaves_no_state(spans: list[dict[str, str]]) -> None:
+    client = new_client(key_for())
+    assert write(client, {**DATA, "spans": spans}, url=ALIAS).status_code == 400
+    assert not OpenNotionF01TraceState.objects.exists()
+    assert not OpenNotionUsageLedger.objects.exists()
+    assert not OpenNotionIdempotencyRecord.objects.exists()
+    assert write(client, DATA, url=URL).status_code == 201
