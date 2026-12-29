@@ -6,20 +6,31 @@ import io
 import json
 from collections.abc import Iterator
 from concurrent.futures import CancelledError
-from typing import Any
+from importlib import import_module
+from typing import Any, Protocol
 
 from django.core.handlers.wsgi import WSGIRequest
 from django.db import close_old_connections
 
-import grpc  # type: ignore[import-untyped]  # grpcio does not publish typing metadata.
 from rest_framework.request import Request
 
 from posthog.open_notion_core.auth_guard import AuthGuardError, authenticate_request
 from posthog.open_notion_core.features.f02_pipeline import MAX_BYTES, stream_chunks
 from posthog.open_notion_core.features.f02_streaming_evaluators import StreamingLlmQualityEvaluatorsView
 
+grpc = import_module("grpc")
 SERVICE = "strataiq.r07.Evaluator"
 METHOD = f"/{SERVICE}/EvaluateStream"
+
+
+class RpcContext(Protocol):
+    def invocation_metadata(self) -> tuple[tuple[str, str], ...]: ...
+    def is_active(self) -> bool: ...
+    def abort(self, code: Any, details: str) -> None: ...
+
+
+class RpcServer(Protocol):
+    def add_generic_rpc_handlers(self, handlers: tuple[Any, ...]) -> None: ...
 
 
 def _request(authorization: str, key: str, body: bytes = b"") -> WSGIRequest:
@@ -37,7 +48,7 @@ def _request(authorization: str, key: str, body: bytes = b"") -> WSGIRequest:
     )
 
 
-def evaluate_stream(messages: Iterator[bytes], context: grpc.ServicerContext) -> Iterator[bytes]:
+def evaluate_stream(messages: Iterator[bytes], context: RpcContext) -> Iterator[bytes]:
     """Acknowledge each chunk before reading the next. Only a clean half-close commits the batch."""
     headers = dict(context.invocation_metadata())
     auth = headers.get("authorization", "")
@@ -99,6 +110,6 @@ def evaluate_stream(messages: Iterator[bytes], context: grpc.ServicerContext) ->
         close_old_connections()
 
 
-def register_evaluator(server: grpc.Server) -> None:
+def register_evaluator(server: RpcServer) -> None:
     handler = grpc.stream_stream_rpc_method_handler(evaluate_stream)
     server.add_generic_rpc_handlers((grpc.method_handlers_generic_handler(SERVICE, {"EvaluateStream": handler}),))

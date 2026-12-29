@@ -31,4 +31,4 @@ class StreamingLlmQualityEvaluatorsView(FeatureView):
             raise AuthGuardError(403, "tenant_mismatch", "Cross-project chunk refused.") from exc
         except BufferError as exc:
             raise AuthGuardError(429, "capacity", "Retry after the active batch finishes.") from exc
-        return payload, checksum, payload["accepted_chunks"], 0
+        return Result(payload, checksum, payload["accepted_chunks"], 0)

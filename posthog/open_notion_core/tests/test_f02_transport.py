@@ -3,9 +3,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-import grpc  # type: ignore[import-untyped]  # grpcio does not publish typing metadata.
+from django.core.management import call_command
+from django.core.management.base import CommandError
 
-from posthog.open_notion_core.features.f02_transport import METHOD, register_evaluator
+from posthog.open_notion_core.features.f02_transport import METHOD, grpc, register_evaluator
 from posthog.open_notion_core.models import OpenNotionUsageLedger
 from posthog.open_notion_core.tests.test_usage_views import key_for
 
@@ -34,3 +35,8 @@ def test_bidirectional_stream_rejects_cross_tenant_idor() -> None:
         finally:
             server.stop(0)
     assert OpenNotionUsageLedger.objects.get().units_consumed == 2
+
+
+def test_listener_rejects_unbounded_worker_configuration() -> None:
+    with pytest.raises(CommandError, match="1 to 64"):
+        call_command("serve_evaluators", "--workers", "65", "--cert", "unused", "--key", "unused")
