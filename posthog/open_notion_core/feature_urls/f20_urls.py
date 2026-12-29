@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from django.urls import re_path
 
+from posthog.open_notion_core.features.f20_stripe_events import StripeTestWebhook
 from posthog.open_notion_core.features.f20_stripe_usage_billing import StripeUsageSelfServeBillingView
 
 urlpatterns = [
+    re_path(r"^api/v2/open_notion/f20/stripe-billing/webhook/?$", StripeTestWebhook.as_view(), name="r07-f20-webhook"),
     re_path(
         r"^api/v2/open_notion/f20/stripe-billing/?$",
         StripeUsageSelfServeBillingView.as_view(),
