@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import pkgutil
 import importlib
 from typing import Any
@@ -16,10 +17,9 @@ def discover_feature_urlpatterns() -> list[Any]:
     """Import every present fXX_urls module under feature_urls/ and aggregate urlpatterns."""
     patterns: list[Any] = []
     for mod_info in sorted(pkgutil.iter_modules(feature_urls.__path__), key=lambda m: m.name):
-        if mod_info.name.startswith("f") and mod_info.name.endswith("_urls"):
+        if not mod_info.ispkg and re.fullmatch(r"f[0-9]{2}_urls", mod_info.name):
             module = importlib.import_module(f"posthog.open_notion_core.feature_urls.{mod_info.name}")
-            mod_patterns = module.urlpatterns
-            patterns.extend(mod_patterns)
+            patterns.extend(module.urlpatterns)
     return patterns
 
 
