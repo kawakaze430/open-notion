@@ -7,3 +7,5 @@ Each accepted window records the original count and total microdollar cost in th
 A timeout or partial rejection leaves the window pending. Restore the collector and rerun the worker. A crash between acceptance and commit can resend the same IDs. Alert on repeated failures and never delete pending rows to clear a backlog. Retain delivered spans only for the tenant's tracing retention period. Preserve ledger totals and replay receipts through the billing and retry windows.
 
 Use the F11 migration and table in place of the legacy #14 implementation. Before rollback stop producers, drain pending windows, archive receipts and reconcile the ledger. Back up the feature table before reversing the migration, which removes it.
+
+Run the exporter outside a database transaction. The worker releases its row lock before contacting the collector. A crashed worker leaves a 30-second reservation. The next worker retries the same document with the same delivery key. A malformed or partial acknowledgement leaves the window pending.

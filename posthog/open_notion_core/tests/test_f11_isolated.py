@@ -8,16 +8,17 @@ from threading import Barrier
 from typing import Any
 
 import pytest
+import time_machine
 from unittest.mock import patch
 
-from django.db import connections
+from django.db import connection, connections
 from django.http import StreamingHttpResponse
 
 from rest_framework.test import APIClient
 
 from posthog.open_notion_core.auth_guard import AuthGuardError
 from posthog.open_notion_core.feature_models.f11_models import OpenNotionF11TelemetrySloState
-from posthog.open_notion_core.features.f11_telemetry_metering_hook import export_pending
+from posthog.open_notion_core.features.f11_telemetry_metering_hook import EXPORT_LEASE_SECONDS, export_pending
 from posthog.open_notion_core.models import OpenNotionApiKey, OpenNotionIdempotencyRecord, OpenNotionUsageLedger
 from posthog.open_notion_core.tests.test_usage_views import key_for, new_client, write
 
@@ -167,3 +168,37 @@ def test_collector_recovery_and_unsampled_billing() -> None:
     assert write(client, window, url=URL).json() == result.json()
     usage = OpenNotionUsageLedger.objects.get()
     assert usage.units_consumed == 2 and usage.cost_usd_micros == 12
+
+
+@pytest.mark.django_db(transaction=True)
+def test_collector_crash_and_malformed_replies_preserve_pending_spans() -> None:
+    client = new_client(key_for())
+    window = {"service_name": "agent", "traces": [{"trace_id": "err", "is_error": True}]}
+    assert write(client, window, url=URL).status_code == 201
+
+    def crash(*args: Any) -> None:
+        assert not connection.in_atomic_block
+        assert export_pending("17") == 0
+        raise RuntimeError("lost acknowledgement")
+
+    with (
+        patch("posthog.open_notion_core.features.f11_telemetry_metering_hook.partner_post") as publish,
+        time_machine.travel(1800000000, tick=False) as clock,
+    ):
+        publish.side_effect = crash
+        with pytest.raises(RuntimeError, match="lost acknowledgement"):
+            export_pending("17")
+        original = publish.call_args
+        assert export_pending("17") == 0
+        clock.shift(EXPORT_LEASE_SECONDS)
+        publish.side_effect = None
+        replies: list[object] = [None, [], {"rejectedSpans": False}, {"rejectedSpans": 1}]
+        for invalid in replies:
+            publish.return_value = {"partialSuccess": invalid}
+            assert export_pending("17") == 0
+            assert publish.call_args == original
+        publish.return_value = {"partialSuccess": {"rejectedSpans": "0"}}
+        assert export_pending("17") == 1
+        assert publish.call_args == original
+        assert export_pending("17") == 0
+    assert OpenNotionUsageLedger.objects.count() == 1

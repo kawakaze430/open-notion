@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import time
 
 from django.db import transaction
-from django.db.models import BigIntegerField, Sum
+from django.db.models import BigIntegerField, Q, Sum
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast
 
@@ -19,33 +20,66 @@ from posthog.open_notion_core.partner import partner_post
 __all__ = ["R07TelemetryErrorUsageMeteringHookView", "export_pending", "sample_telemetry_window"]
 
 
+EXPORT_LEASE_SECONDS = 30
+
+
+def _save_export(row: OpenNotionF11TelemetrySloState) -> None:
+    row.version += 1
+    row.audit_checksum = sha256_hex(json.dumps([row.version, row.payload_json], sort_keys=True))
+    row.save(update_fields=["payload_json", "version", "audit_checksum", "updated_at"])
+
+
+@transaction.atomic
+def _reserve(tenant: str) -> OpenNotionF11TelemetrySloState | None:
+    now = int(time.time())
+    row = (
+        OpenNotionF11TelemetrySloState.objects.select_for_update(skip_locked=True)
+        .filter(tenant_id=tenant, is_deleted=False, payload_json__export_state="pending")
+        .filter(Q(payload_json__export_until__isnull=True) | Q(payload_json__export_until__lte=now))
+        .order_by("created_at", "id")
+        .first()
+    )
+    if row:
+        row.payload_json["export_until"] = now + EXPORT_LEASE_SECONDS
+        _save_export(row)
+    return row
+
+
+def _publish(row: OpenNotionF11TelemetrySloState) -> bool:
+    payload = row.payload_json
+    document = otlp_window(row.tenant_id, payload, int(row.created_at.timestamp() * 1000000000))
+    try:
+        reply = partner_post("OTLP", "/v1/traces", document, payload["cloudevent"]["id"])
+    except AuthGuardError:
+        return False
+    partial = reply.get("partialSuccess", {})
+    if not isinstance(partial, dict):
+        return False
+    rejected = partial.get("rejectedSpans", 0)
+    return rejected == "0" or (type(rejected) is int and rejected == 0)
+
+
+@transaction.atomic
+def _acknowledge(claim: OpenNotionF11TelemetrySloState, accepted: bool) -> bool:
+    row = OpenNotionF11TelemetrySloState.objects.select_for_update().get(tenant_id=claim.tenant_id, pk=claim.pk)
+    if row.payload_json.get("export_until") != claim.payload_json["export_until"]:
+        return False
+    del row.payload_json["export_until"]
+    if accepted:
+        row.payload_json["export_state"] = "delivered"
+    _save_export(row)
+    return accepted
+
+
 def export_pending(tenant: str, limit: int = 10) -> int:
     if not 1 <= limit <= 100:
         raise ValueError("Invalid batch size.")
     delivered = 0
     for _ in range(limit):
-        with transaction.atomic():
-            row = (
-                OpenNotionF11TelemetrySloState.objects.select_for_update(skip_locked=True)
-                .filter(tenant_id=tenant, is_deleted=False, payload_json__export_state="pending")
-                .order_by("created_at", "id")
-                .first()
-            )
-            if row is None:
-                break
-            payload = row.payload_json
-            document = otlp_window(tenant, payload, int(row.created_at.timestamp() * 1000000000))
-            try:
-                reply = partner_post("OTLP", "/v1/traces", document, payload["cloudevent"]["id"])
-            except AuthGuardError:
-                break
-            if reply.get("partialSuccess", {}).get("rejectedSpans", 0) not in (0, "0"):
-                break
-            row.payload_json = {**payload, "export_state": "delivered"}
-            row.version += 1
-            row.audit_checksum = sha256_hex(json.dumps([row.version, row.payload_json], sort_keys=True))
-            row.save(update_fields=["payload_json", "version", "audit_checksum", "updated_at"])
-            delivered += 1
+        row = _reserve(tenant)
+        if row is None or not _acknowledge(row, _publish(row)):
+            break
+        delivered += 1
     return delivered
 
 
