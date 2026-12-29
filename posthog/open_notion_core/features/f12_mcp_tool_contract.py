@@ -1,514 +1,152 @@
+"""R22-authorized typed MCP calls with one-use approval and R38 receipts."""
+
 from __future__ import annotations
 
+import os
 import hmac
 import json
 import time
-import uuid
-import hashlib
-from collections.abc import Mapping
-from datetime import UTC, datetime
-from typing import Any
 
+from rest_framework import serializers
 from rest_framework.request import Request
-from rest_framework.response import Response
-from rest_framework.views import APIView
 
-from posthog.open_notion_core.auth_guard import (
-    AuthGuardError,
-    append_usage_ledger,
-    authenticate_request,
-    check_circuit_breaker,
-    check_idempotency,
-    enforce_rate_limit,
-    error_response,
-    get_validated_signing_secret,
-    no_store_response,
-    save_idempotency,
-    sha256_hex,
-)
-from posthog.open_notion_core.batch1_repository import Batch1Repository, VersionConflictError
+from posthog.open_notion_core.auth_guard import AuthenticatedPrincipal, AuthGuardError
+from posthog.open_notion_core.batch1_repository import Batch1Repository
+from posthog.open_notion_core.feature_api import FeatureView, Result, Row, record_key
 from posthog.open_notion_core.feature_models.f12_models import OpenNotionF12McpInvocationState
+from posthog.open_notion_core.features.f12_approval import binding, canonical, digest, transition, validate_tool
+from posthog.open_notion_core.partner import partner_post
 
-FEATURE_ID = "R07-F12"
-SERVICE_KEY = "r07_f12_mcp_tool_contract"
-ROUTE_KEY_POST = "r07_f12_mcp_tool_contract:post"
-ROUTE_KEY_PATCH = "r07_f12_mcp_tool_contract:patch"
-CLOUDEVENT_SPECVERSION = "1.0"
-CLOUDEVENT_TYPE = "com.strataiq.r07.typed_mcp_server_tool_schema_contract.v1"
+EVENT_TYPE = "com.strataiq.r07.typed_mcp_server_tool_schema_contract.v1"
 
 
-def _canonical_json(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+def _authorize(who: AuthenticatedPrincipal, tool: str, scope: str) -> str:
+    body = {
+        "consistency": {"fullyConsistent": True},
+        "resource": {"objectType": "tool", "objectId": f"{who.tenant_id}/{tool}"},
+        "permission": scope,
+        "subject": {"object": {"objectType": "user", "objectId": f"{who.tenant_id}/{who.actor_id}"}},
+    }
+    decision = partner_post("R22", "/v1/permissions/check", body)
+    revision = decision.get("checkedAt")
+    token = revision.get("token") if isinstance(revision, dict) else None
+    if decision.get("permissionship") != "PERMISSIONSHIP_HAS_PERMISSION" or not isinstance(token, str) or not token:
+        raise AuthGuardError(403, "mcp_denied", "A current tool permission is required.")
+    return token
 
 
-def _extract_body(request: Request) -> dict[str, Any]:
-    raw: Any = request.data
-    if isinstance(raw, dict):
-        return {str(k): v for k, v in raw.items()}
-    if isinstance(raw, Mapping):
-        return {str(k): v for k, v in raw.items()}
-    return {}
+def _sign(payload: Row) -> Row:
+    secret = os.environ.get("OPEN_NOTION_MCP_RECEIPT_KEY", "").encode()
+    if len(secret) < 32:
+        raise AuthGuardError(503, "receipt_unavailable", "Signing is unavailable.")
+    data = {k: payload[k] for k in ("binding", "approval_state", "expires_at", "invocation_id", "tool_name")}
+    signature = hmac.digest(secret, canonical(data), "sha256").hex()
+    event = {
+        "type": EVENT_TYPE,
+        "specversion": "1.0",
+        "source": f"/tenants/{payload['tenant_id']}/mcp/tools",
+        "subject": payload["tool_name"],
+        "id": digest(data),
+        "data": {**data, "invocation_receipt_hmac_sha256": signature},
+    }
+    return {**payload, "cloudevent": event, "invocation_receipt_hmac_sha256": signature}
 
 
-def _extract_idempotency_key(request: Request) -> str | None:
-    key = request.headers.get("Idempotency-Key") or request.headers.get("X-Idempotency-Key")
-    if key is None:
-        return None
-    stripped = key.strip()
-    return stripped if stripped else None
-
-
-def _as_optional_str(value: Any) -> str | None:
-    if isinstance(value, str):
-        stripped = value.strip()
-        return stripped if stripped else None
-    return None
-
-
-def _parse_limit(raw_limit: str | None, default: int = 50) -> int:
-    if raw_limit is None:
-        return default
+def _advance(payload: Row, state: str, fingerprint: str) -> Row:
     try:
-        parsed = int(raw_limit)
-    except ValueError:
-        return default
-    return max(1, min(parsed, 200))
+        return _sign(transition(payload, state, fingerprint, int(time.time())))
+    except ValueError as exc:
+        raise AuthGuardError(409, "approval_conflict", "Invalid approval transition.") from exc
 
 
-def _parse_string_list(value: Any, field_name: str) -> list[str]:
-    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
-        raise ValueError(f"'{field_name}' must be a list of strings.")
-    return [str(item) for item in value]
+class TypedMcpServerToolSchemaContractView(FeatureView):
+    feature = "R07-F12"
+    repo = Batch1Repository(OpenNotionF12McpInvocationState)
+    fields = frozenset({"tool_name", "arguments", "approval_id"})
+    service = "r07-f12-mcp"
+    policy: Row
+    capability_revision: str
 
+    def check_permissions(self, request: Request) -> None:
+        super().check_permissions(request)
+        who = request.auth
+        if not isinstance(who, AuthenticatedPrincipal):
+            raise AuthGuardError(403, "unauthorized", "Project access required.")
+        data = request.data
+        if request.method == "POST":
+            if not isinstance(data, dict):
+                raise serializers.ValidationError("Invalid MCP payload.")
+            try:
+                registry = json.loads(os.environ.get("OPEN_NOTION_MCP_TOOLS", "{}"))
+                self.policy = validate_tool(registry, data)
+            except (ValueError, RecursionError) as exc:
+                raise serializers.ValidationError("Invalid tool or parameters.") from exc
+            self.capability_revision = _authorize(who, data["tool_name"], self.policy["scope"])
+        elif request.method == "PATCH" and isinstance(data, dict) and "decision" in data:
+            target = record_key(self.kwargs.get("record_id"))
+            row = self.repo.get_for_tenant(who.tenant_id, target) if target else None
+            if not row:
+                raise AuthGuardError(404, "not_found", "Unknown grant.")
+            _authorize(who, row["payload_json"]["tool_name"], "approve")
 
-def _parse_arguments_dict(value: Any) -> dict[str, Any]:
-    if not isinstance(value, Mapping):
-        raise ValueError("'arguments' must be a JSON object.")
-    return {str(k): v for k, v in value.items()}
+    def edit(self, row: Row, data: Row) -> tuple[str, Row]:
+        if "decision" not in data:
+            return super().edit(row, data)
+        if set(data) != {"expected_version", "decision"} or data["decision"] not in ("approved", "rejected"):
+            raise ValueError("Unknown decision.")
+        payload = row["payload_json"]
+        updated = _advance(payload, data["decision"], payload["binding"])
+        return "reviewed", updated
 
-
-def _parse_bool(value: Any, default: bool, field_name: str) -> bool:
-    if value is None:
-        return default
-    if not isinstance(value, bool):
-        raise ValueError(f"'{field_name}' must be a boolean.")
-    return value
-
-
-def validate_and_invoke_mcp_tool(
-    *,
-    tenant_id: str,
-    tool_name: str,
-    schema_required_fields: list[str],
-    arguments: dict[str, Any],
-    requires_human_approval: bool = False,
-    approved: bool = False,
-    fallback_used: bool = False,
-) -> tuple[dict[str, Any], str]:
-    """Validate MCP tool arguments against required schema fields and sign the invocation receipt."""
-    normalized_tenant_id = tenant_id.strip()
-    normalized_tool_name = tool_name.strip()
-    if not normalized_tenant_id:
-        raise ValueError("tenant_id must be a non-empty string.")
-    if not normalized_tool_name:
-        raise ValueError("tool_name must be a non-empty string.")
-
-    missing_fields = [field for field in schema_required_fields if field not in arguments]
-    if missing_fields:
-        raise ValueError(f"Missing required MCP tool arguments: {', '.join(missing_fields)}")
-
-    approval_state = "awaiting_approval" if (requires_human_approval and not approved) else "executed"
-    validated_keys = sorted(str(key) for key in arguments.keys())
-
-    signing_material = _canonical_json(
-        {
-            "tenant_id": normalized_tenant_id,
-            "tool_name": normalized_tool_name,
-            "approval_state": approval_state,
-            "validated_keys": validated_keys,
-            "arguments": arguments,
-            "fallback_used": fallback_used,
+    def compute(self, who: AuthenticatedPrincipal, key: str, data: Row, degraded: bool) -> Result:
+        fingerprint = binding(who.tenant_id, who.actor_id, data, self.policy)
+        invocation = digest([who.tenant_id, who.actor_id, key])
+        required = self.policy["requires_approval"]
+        if "approval_id" in data and (not required or not isinstance(data["approval_id"], str)):
+            raise ValueError("Unexpected grant.")
+        pending = required and "approval_id" not in data
+        payload: Row = {
+            "tenant_id": who.tenant_id,
+            "contract_id": "OWN-20",
+            "schema_version": "contracts.mcp.gateway.v1",
+            "tool_name": data["tool_name"],
+            "binding": fingerprint,
+            "validated_keys": sorted(data["arguments"]),
+            "approval_state": "awaiting_approval" if pending else "executed",
+            "expires_at": int(time.time()) + 300 if pending else 0,
+            "invocation_id": invocation,
         }
-    ).encode("utf-8")
-    invocation_receipt_hmac_sha256 = hmac.new(
-        get_validated_signing_secret(),
-        signing_material,
-        hashlib.sha256,
-    ).hexdigest()
-
-    event_id = str(uuid.uuid4())
-    event_time = datetime.now(UTC).isoformat()
-    event_source = f"/tenants/{normalized_tenant_id}/mcp/tools/{normalized_tool_name}"
-
-    cloudevent: dict[str, Any] = {
-        "specversion": CLOUDEVENT_SPECVERSION,
-        "id": event_id,
-        "source": event_source,
-        "type": CLOUDEVENT_TYPE,
-        "time": event_time,
-        "datacontenttype": "application/json",
-        "subject": normalized_tool_name,
-        "data": {
-            "tenant_id": normalized_tenant_id,
-            "tool_name": normalized_tool_name,
-            "approval_state": approval_state,
-            "validated_keys": validated_keys,
-            "invocation_receipt_hmac_sha256": invocation_receipt_hmac_sha256,
-            "fallback_used": fallback_used,
-        },
-    }
-
-    payload: dict[str, Any] = {
-        "feature_id": FEATURE_ID,
-        "tenant_id": normalized_tenant_id,
-        "tool_name": normalized_tool_name,
-        "schema_required_fields": list(schema_required_fields),
-        "arguments": dict(arguments),
-        "requires_human_approval": requires_human_approval,
-        "approved": approved,
-        "approval_state": approval_state,
-        "validated_keys": validated_keys,
-        "invocation_receipt_hmac_sha256": invocation_receipt_hmac_sha256,
-        "fallback_used": fallback_used,
-        "specversion": CLOUDEVENT_SPECVERSION,
-        "id": event_id,
-        "source": event_source,
-        "type": CLOUDEVENT_TYPE,
-        "time": event_time,
-        "datacontenttype": "application/json",
-        "cloudevent": cloudevent,
-    }
-
-    audit_checksum = sha256_hex(_canonical_json(payload))
-    payload["audit_checksum"] = audit_checksum
-    return payload, audit_checksum
-
-
-def build_sse_stream(record: dict[str, Any]) -> str:
-    """Serialize a persisted MCP invocation record into a text/event-stream frame."""
-    record_id = str(record.get("id", ""))
-    data_json = json.dumps(record, sort_keys=True, default=str)
-    lines = [
-        f"id: {record_id}",
-        f"event: {CLOUDEVENT_TYPE}",
-        f"data: {data_json}",
-        "",
-        "",
-    ]
-    return "\n".join(lines)
-
-
-class TypedMcpServerToolSchemaContractView(APIView):
-    """DRF endpoint for R07-F12 Typed MCP Server & Tool-Schema Contract."""
-
-    def get(self, request: Request, record_id: str | None = None) -> Response:
-        try:
-            target_tenant_id = _as_optional_str(request.query_params.get("tenant_id"))
-            principal = authenticate_request(
-                request,
-                required_permission="r07:read",
-                target_tenant_id=target_tenant_id,
+        payload = _sign(payload)
+        if pending:
+            return Result(payload, digest(payload), 0, 0)
+        if degraded:
+            raise AuthGuardError(503, "mcp_unavailable", "Retry when the tool service recovers.")
+        if required:
+            grant = (
+                OpenNotionF12McpInvocationState.objects.select_for_update()
+                .filter(tenant_id=who.tenant_id, id=record_key(data["approval_id"]), is_deleted=False)
+                .first()
             )
-            enforce_rate_limit(principal.tenant_id, f"{SERVICE_KEY}:read")
-            circuit_state = check_circuit_breaker(principal.tenant_id, SERVICE_KEY)
-        except AuthGuardError as exc:
-            return error_response(exc)
-
-        repo = Batch1Repository(OpenNotionF12McpInvocationState)
-        resolved_record_id = record_id or _as_optional_str(request.query_params.get("record_id"))
-
-        if resolved_record_id is not None:
-            record = repo.get_for_tenant(principal.tenant_id, resolved_record_id)
-            if record is None:
-                return no_store_response(
-                    {"error": "not_found", "record_id": resolved_record_id},
-                    status=404,
-                )
-            response_body: dict[str, Any] = {
-                "feature_id": FEATURE_ID,
-                "circuit_state": circuit_state,
-                "record": record,
-            }
-            if request.query_params.get("stream") == "true":
-                response_body["content_type"] = "text/event-stream"
-                response_body["sse"] = build_sse_stream(record)
-            return no_store_response(response_body, status=200)
-
-        limit = _parse_limit(request.query_params.get("limit"))
-        records = repo.list_for_tenant(principal.tenant_id, limit=limit)
-        return no_store_response(
-            {
-                "feature_id": FEATURE_ID,
-                "circuit_state": circuit_state,
-                "records": records,
-                "count": len(records),
-            },
-            status=200,
-        )
-
-    def post(self, request: Request) -> Response:
-        started = time.perf_counter()
-        body = _extract_body(request)
-        idempotency_key = _extract_idempotency_key(request)
-
-        try:
-            target_tenant_id = _as_optional_str(body.get("tenant_id")) or _as_optional_str(
-                request.query_params.get("tenant_id")
-            )
-            principal = authenticate_request(
-                request,
-                required_permission="r07:write",
-                target_tenant_id=target_tenant_id,
-            )
-            enforce_rate_limit(principal.tenant_id, f"{SERVICE_KEY}:write")
-            circuit_state = check_circuit_breaker(principal.tenant_id, SERVICE_KEY)
-            cached = check_idempotency(principal.tenant_id, ROUTE_KEY_POST, idempotency_key, body)
-        except AuthGuardError as exc:
-            return error_response(exc)
-
-        if cached is not None:
-            cached_status, cached_body = cached
-            return no_store_response(cached_body, status=cached_status)
-
-        try:
-            tool_name = _as_optional_str(body.get("tool_name"))
-            if tool_name is None:
-                raise ValueError("'tool_name' must be a non-empty string.")
-            schema_required_fields = _parse_string_list(
-                body.get("schema_required_fields", []),
-                "schema_required_fields",
-            )
-            arguments = _parse_arguments_dict(body.get("arguments", {}))
-            requires_human_approval = _parse_bool(
-                body.get("requires_human_approval"),
-                False,
-                "requires_human_approval",
-            )
-            approved = _parse_bool(body.get("approved"), False, "approved")
-            fallback_used = _parse_bool(body.get("fallback_used"), False, "fallback_used")
-
-            payload, audit_checksum = validate_and_invoke_mcp_tool(
-                tenant_id=principal.tenant_id,
-                tool_name=tool_name,
-                schema_required_fields=schema_required_fields,
-                arguments=arguments,
-                requires_human_approval=requires_human_approval,
-                approved=approved,
-                fallback_used=fallback_used,
-            )
-        except ValueError as exc:
-            return no_store_response({"error": "validation_error", "detail": str(exc)}, status=400)
-
-        latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
-        repo = Batch1Repository(OpenNotionF12McpInvocationState)
-        record = repo.create_record(
-            tenant_id=principal.tenant_id,
-            idempotency_key=idempotency_key,
-            status=str(payload["approval_state"]),
-            payload_json=payload,
-            audit_checksum=audit_checksum,
-            latency_ms=latency_ms,
-        )
-
-        append_usage_ledger(
-            tenant_id=principal.tenant_id,
-            feature_id=FEATURE_ID,
-            actor_id=principal.actor_id,
-            resource_id=str(record.get("id", "")),
-            units_consumed=1,
-            cost_usd_micros=100,
-        )
-
-        response_body: dict[str, Any] = {
-            "feature_id": FEATURE_ID,
-            "circuit_state": circuit_state,
-            "record": record,
-            "sse": build_sse_stream(record),
+            if not grant or grant.payload_json["binding"] != fingerprint:
+                raise AuthGuardError(403, "invalid_approval", "Approval does not cover this request.")
+            grant.payload_json = _advance(grant.payload_json, "executed", fingerprint)
+            grant.version += 1
+            grant.audit_checksum = digest(grant.payload_json)
+            grant.save(update_fields=["payload_json", "version", "audit_checksum", "updated_at"])
+            invocation = grant.payload_json["invocation_id"]
+            payload = _sign({**payload, "invocation_id": invocation, "approval_id": str(grant.id)})
+        request = {
+            "tenant_id": who.tenant_id,
+            "actor_id": who.actor_id,
+            "tool_name": data["tool_name"],
+            "arguments": data["arguments"],
+            "schema_version": self.policy["version"],
+            "scope": self.policy["scope"],
+            "capability_revision": self.capability_revision,
+            "receipt": payload["cloudevent"],
         }
-        save_idempotency(
-            principal.tenant_id,
-            ROUTE_KEY_POST,
-            idempotency_key,
-            body,
-            201,
-            response_body,
-        )
-        return no_store_response(response_body, status=201)
-
-    def patch(self, request: Request, record_id: str | None = None) -> Response:
-        started = time.perf_counter()
-        body = _extract_body(request)
-        idempotency_key = _extract_idempotency_key(request)
-
-        try:
-            target_tenant_id = _as_optional_str(body.get("tenant_id")) or _as_optional_str(
-                request.query_params.get("tenant_id")
-            )
-            principal = authenticate_request(
-                request,
-                required_permission="r07:write",
-                target_tenant_id=target_tenant_id,
-            )
-            enforce_rate_limit(principal.tenant_id, f"{SERVICE_KEY}:write")
-            circuit_state = check_circuit_breaker(principal.tenant_id, SERVICE_KEY)
-            cached = check_idempotency(principal.tenant_id, ROUTE_KEY_PATCH, idempotency_key, body)
-        except AuthGuardError as exc:
-            return error_response(exc)
-
-        if cached is not None:
-            cached_status, cached_body = cached
-            return no_store_response(cached_body, status=cached_status)
-
-        resolved_record_id = (
-            record_id
-            or _as_optional_str(body.get("record_id"))
-            or _as_optional_str(request.query_params.get("record_id"))
-        )
-        if resolved_record_id is None:
-            return no_store_response(
-                {"error": "validation_error", "detail": "'record_id' is required."},
-                status=400,
-            )
-
-        repo = Batch1Repository(OpenNotionF12McpInvocationState)
-        existing = repo.get_for_tenant(principal.tenant_id, resolved_record_id)
-        if existing is None:
-            return no_store_response(
-                {"error": "not_found", "record_id": resolved_record_id},
-                status=404,
-            )
-
-        raw_expected_version = body.get("expected_version", existing.get("version"))
-        if isinstance(raw_expected_version, bool) or not isinstance(raw_expected_version, int):
-            return no_store_response(
-                {"error": "validation_error", "detail": "'expected_version' must be an integer."},
-                status=400,
-            )
-
-        raw_existing_payload = existing.get("payload_json")
-        existing_payload: dict[str, Any] = (
-            {str(k): v for k, v in raw_existing_payload.items()} if isinstance(raw_existing_payload, Mapping) else {}
-        )
-
-        try:
-            tool_name = _as_optional_str(body.get("tool_name", existing_payload.get("tool_name")))
-            if tool_name is None:
-                raise ValueError("'tool_name' must be a non-empty string.")
-            schema_required_fields = _parse_string_list(
-                body.get("schema_required_fields", existing_payload.get("schema_required_fields", [])),
-                "schema_required_fields",
-            )
-            arguments = _parse_arguments_dict(body.get("arguments", existing_payload.get("arguments", {})))
-            requires_human_approval = _parse_bool(
-                body.get("requires_human_approval", existing_payload.get("requires_human_approval")),
-                False,
-                "requires_human_approval",
-            )
-            approved = _parse_bool(
-                body.get("approved", existing_payload.get("approved")),
-                False,
-                "approved",
-            )
-            fallback_used = _parse_bool(
-                body.get("fallback_used", existing_payload.get("fallback_used")),
-                False,
-                "fallback_used",
-            )
-
-            payload, audit_checksum = validate_and_invoke_mcp_tool(
-                tenant_id=principal.tenant_id,
-                tool_name=tool_name,
-                schema_required_fields=schema_required_fields,
-                arguments=arguments,
-                requires_human_approval=requires_human_approval,
-                approved=approved,
-                fallback_used=fallback_used,
-            )
-        except ValueError as exc:
-            return no_store_response({"error": "validation_error", "detail": str(exc)}, status=400)
-
-        latency_ms = round((time.perf_counter() - started) * 1000.0, 3)
-        try:
-            record = repo.update_record(
-                tenant_id=principal.tenant_id,
-                record_id=resolved_record_id,
-                expected_version=raw_expected_version,
-                status=str(payload["approval_state"]),
-                payload_json=payload,
-                audit_checksum=audit_checksum,
-                latency_ms=latency_ms,
-            )
-        except VersionConflictError as exc:
-            return no_store_response({"error": "version_conflict", "detail": str(exc)}, status=409)
-
-        append_usage_ledger(
-            tenant_id=principal.tenant_id,
-            feature_id=FEATURE_ID,
-            actor_id=principal.actor_id,
-            resource_id=str(record.get("id", resolved_record_id)),
-            units_consumed=1,
-            cost_usd_micros=50,
-        )
-
-        response_body: dict[str, Any] = {
-            "feature_id": FEATURE_ID,
-            "circuit_state": circuit_state,
-            "record": record,
-            "sse": build_sse_stream(record),
-        }
-        save_idempotency(
-            principal.tenant_id,
-            ROUTE_KEY_PATCH,
-            idempotency_key,
-            body,
-            200,
-            response_body,
-        )
-        return no_store_response(response_body, status=200)
-
-    def delete(self, request: Request, record_id: str | None = None) -> Response:
-        try:
-            target_tenant_id = _as_optional_str(request.query_params.get("tenant_id"))
-            principal = authenticate_request(
-                request,
-                required_permission="r07:write",
-                target_tenant_id=target_tenant_id,
-            )
-            enforce_rate_limit(principal.tenant_id, f"{SERVICE_KEY}:write")
-            circuit_state = check_circuit_breaker(principal.tenant_id, SERVICE_KEY)
-        except AuthGuardError as exc:
-            return error_response(exc)
-
-        resolved_record_id = record_id or _as_optional_str(request.query_params.get("record_id"))
-        if resolved_record_id is None:
-            return no_store_response(
-                {"error": "validation_error", "detail": "'record_id' is required."},
-                status=400,
-            )
-
-        repo = Batch1Repository(OpenNotionF12McpInvocationState)
-        deleted = repo.soft_delete(principal.tenant_id, resolved_record_id)
-        if not deleted:
-            return no_store_response(
-                {"error": "not_found", "record_id": resolved_record_id},
-                status=404,
-            )
-
-        append_usage_ledger(
-            tenant_id=principal.tenant_id,
-            feature_id=FEATURE_ID,
-            actor_id=principal.actor_id,
-            resource_id=resolved_record_id,
-            units_consumed=1,
-            cost_usd_micros=10,
-        )
-
-        return no_store_response(
-            {
-                "feature_id": FEATURE_ID,
-                "circuit_state": circuit_state,
-                "record_id": resolved_record_id,
-                "deleted": True,
-            },
-            status=200,
-        )
+        reply = partner_post("R38", "/v1/mcp/invoke", request, invocation)
+        if reply.get("invocation_id") != invocation or reply.get("binding") != fingerprint:
+            raise AuthGuardError(503, "receipt_mismatch", "Invalid tool response.")
+        payload["result_digest"] = digest(reply["result"]) if "result" in reply else digest(reply)
+        return Result(payload, digest(payload), 1, 0)
