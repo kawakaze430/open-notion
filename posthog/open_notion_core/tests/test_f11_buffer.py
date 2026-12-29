@@ -1,4 +1,5 @@
 import unittest
+from typing import Any
 
 from posthog.open_notion_core.features.f11_buffer import otlp_window, sample_telemetry_window
 
@@ -28,6 +29,10 @@ class TestBuffer(unittest.TestCase):
             sample_telemetry_window(tenant_id="17", service_name="llm", traces=traces, capacity=2)
 
     def test_invalid_and_duplicate_samples_cannot_distort_usage(self) -> None:
-        for rows in [[{"trace_id": "a", "duration_ms": -1}], [{"trace_id": "a"}, {"trace_id": "a"}]]:
+        cases: list[list[dict[str, Any]]] = [
+            [{"trace_id": "a", "duration_ms": -1}],
+            [{"trace_id": "a"}, {"trace_id": "a"}],
+        ]
+        for rows in cases:
             with self.assertRaises(ValueError):
                 sample_telemetry_window(tenant_id="17", service_name="llm", traces=rows)
