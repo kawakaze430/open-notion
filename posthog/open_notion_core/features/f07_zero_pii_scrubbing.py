@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from posthog.open_notion_core.auth_guard import AuthenticatedPrincipal, get_validated_signing_secret
+import os
+
+from posthog.open_notion_core.auth_guard import SIGNING_SECRET_ENV, AuthenticatedPrincipal, AuthGuardError
 from posthog.open_notion_core.batch1_repository import Batch1Repository
 from posthog.open_notion_core.feature_api import FeatureView, Result, Row
 from posthog.open_notion_core.feature_models.f07_models import OpenNotionF07PiiScrubState
@@ -16,11 +18,14 @@ class ZeroPiiEdgeIngressScrubbingView(FeatureView):
     service = "r07-f07-pii"
 
     def compute(self, who: AuthenticatedPrincipal, key: str, data: Row, degraded: bool) -> Result:
+        key_material = os.environ.get("OPEN_NOTION_PII_KEY", "").strip()
+        if len(key_material) < 32 or key_material == os.environ.get(SIGNING_SECRET_ENV, "").strip():
+            raise AuthGuardError(503, "pii_key_unavailable", "Configure a dedicated redaction key.")
         payload, checksum, _ = scrub_ingress_payload(
             tenant_id=who.tenant_id,
             actor_id=who.actor_id,
             idempotency_key=key,
-            signing_secret=get_validated_signing_secret(),
+            signing_secret=key_material.encode(),
             source_stream=data.get("source_stream", ""),
             downstream_target=data.get("downstream_target", "default"),
             records=data.get("records", []),
@@ -28,7 +33,7 @@ class ZeroPiiEdgeIngressScrubbingView(FeatureView):
             fallback_used=degraded,
         )
         count = payload["record_count"]
-        return payload, checksum, count, count * COST_PER_RECORD_USD_MICROS
+        return Result(payload, checksum, count, count * COST_PER_RECORD_USD_MICROS)
 
     def edit(self, row: Row, data: Row) -> tuple[str, Row]:
         if "annotations" in data:

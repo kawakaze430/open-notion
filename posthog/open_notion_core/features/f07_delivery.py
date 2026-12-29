@@ -9,7 +9,7 @@ import json
 import base64
 import hashlib
 import unicodedata
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import unquote
 
 FEATURE_ID = "R07-F07"
@@ -197,6 +197,12 @@ def _scrub_value(
     return value
 
 
+class ScrubbedDelivery(NamedTuple):
+    payload: dict[str, Any]
+    checksum: str
+    signature: str
+
+
 def scrub_ingress_payload(
     *,
     tenant_id: str,
@@ -208,7 +214,7 @@ def scrub_ingress_payload(
     signing_secret: bytes,
     actor_id: str,
     fallback_used: bool = False,
-) -> tuple[dict[str, Any], str, str]:
+) -> ScrubbedDelivery:
     """Scrub PII/secrets, compute HMAC-jittered backoff schedule, and sign CloudEvents 1.0 webhook."""
     if not isinstance(mode, str) or mode not in VALID_MODES:
         raise ValueError(f"Unsupported scrubbing mode: {mode!r}")
@@ -307,7 +313,7 @@ def scrub_ingress_payload(
         "cloudevent_signature_hmac_sha256": webhook_signature,
         "cloudevent": cloudevent,
     }
-    return result_payload, audit_checksum, webhook_signature
+    return ScrubbedDelivery(result_payload, audit_checksum, webhook_signature)
 
 
 def transition_delivery(

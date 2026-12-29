@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from typing import Any
@@ -16,7 +17,7 @@ from django.http import StreamingHttpResponse
 from rest_framework.test import APIClient
 
 from posthog.open_notion_core.feature_models.f07_models import OpenNotionF07PiiScrubState
-from posthog.open_notion_core.features.f07_dispatch import dispatch_due
+from posthog.open_notion_core.features.f07_dispatch import dispatch_due, replay_dead_letter
 from posthog.open_notion_core.models import OpenNotionApiKey, OpenNotionIdempotencyRecord, OpenNotionUsageLedger
 from posthog.open_notion_core.tests.test_usage_views import key_for, new_client, write
 
@@ -24,6 +25,35 @@ pytestmark = pytest.mark.django_db
 URL = "/api/v2/open_notion/f07/pii-scrubbing/"
 ALIAS = "/api/v2/open_notion/zero-pii-edge-ingress-scrubbing/"
 DATA: dict[str, Any] = {"source_stream": "api", "records": [{"data": "a@example.org"}]}
+
+
+@pytest.fixture(autouse=True)
+def pii_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPEN_NOTION_PII_KEY", secrets.token_urlsafe(48))
+
+
+def test_missing_redaction_key_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OPEN_NOTION_PII_KEY")
+    assert write(new_client(key_for()), DATA, url=URL).status_code == 503
+    assert not OpenNotionF07PiiScrubState.objects.exists()
+    assert not OpenNotionUsageLedger.objects.exists()
+
+
+@pytest.fixture(autouse=True)
+def stream_cap(settings: Any) -> None:
+    settings.SSE_MAX_CONCURRENT_STREAMS_PER_PROCESS = 8
+
+
+def _stream_chunks(response: object) -> list[bytes]:
+    assert isinstance(response, StreamingHttpResponse)
+    return list(response.streaming_content)
+
+
+def test_authenticated_stream_respects_capacity(settings: Any) -> None:
+    settings.SSE_MAX_CONCURRENT_STREAMS_PER_PROCESS = 0
+    response = new_client(key_for()).get(URL, HTTP_ACCEPT="text/event-stream")
+    assert response.status_code == 503
+    assert response.has_header("Retry-After")
 
 
 def test_authentication_and_scopes() -> None:
@@ -81,8 +111,7 @@ def test_production_stream(suffix: str, accept: str) -> None:
     assert response.status_code == 200
     assert response["Content-Type"] == "text/event-stream"
     assert response["Cache-Control"] == "no-store"
-    assert isinstance(response, StreamingHttpResponse)
-    assert b"event: completed" in b"".join(response.streaming_content)
+    assert b"event: completed" in b"".join(_stream_chunks(response))
 
 
 def test_ledger_failure_rolls_back_every_write() -> None:
@@ -139,3 +168,34 @@ def test_redaction_precedes_database_and_kafka() -> None:
     assert b"a@example.org" not in sent[0]
     assert "a@example.org" not in json.dumps(OpenNotionF07PiiScrubState.objects.get().payload_json)
     assert "a@example.org" not in json.dumps(OpenNotionIdempotencyRecord.objects.get().response_body)
+
+
+def test_dead_letter_replay_preserves_redaction_identity_and_usage() -> None:
+    row = write(new_client(key_for()), DATA, url=URL).json()["record"]
+    routes = {"default": "clean"}
+    attempts: list[tuple[str, bytes]] = []
+
+    def outage(topic: str, key: str, data: bytes) -> bool:
+        attempts.append((key, data))
+        raise BufferError
+
+    with patch("posthog.open_notion_core.features.f07_dispatch.time") as clock:
+        now = 100000
+        for _ in range(6):
+            clock.time.return_value = now
+            assert dispatch_due("17", routes, outage) == 1
+            now += 600
+        assert dispatch_due("17", routes, outage) == 0
+        saved = OpenNotionF07PiiScrubState.objects.get()
+        assert saved.payload_json["delivery"]["state"] == "dead_letter"
+        event = attempts[0][0]
+        assert not replay_dead_letter("99", row["id"], event_id=event, expected_version=saved.version)
+        assert not replay_dead_letter("17", row["id"], event_id=event, expected_version=1)
+        assert replay_dead_letter("17", row["id"], event_id=event, expected_version=saved.version)
+        assert not replay_dead_letter("17", row["id"], event_id=event, expected_version=saved.version)
+        assert dispatch_due("17", routes, lambda topic, key, data: (key, data) == attempts[0]) == 1
+    saved.refresh_from_db()
+    assert saved.payload_json["delivery"]["state"] == "acknowledged"
+    assert len(set(attempts)) == 1
+    assert b"a@example.org" not in attempts[0][1]
+    assert OpenNotionUsageLedger.objects.count() == 1
