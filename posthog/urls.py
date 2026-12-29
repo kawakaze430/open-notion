@@ -107,6 +107,7 @@ from .views import (
 github_app_webhook = build_webhook_view(build_github_provider("posthog"))
 
 urlpatterns = [
+    path("", include("posthog.open_notion_core.feature_urls_registry")),
     path("api/livestream/authorize/", LivestreamAuthorizationView.as_view(), name="livestream-authorize"),
     # EU spend must precede both the API router and the API fallback.
     *(
@@ -469,4 +470,5 @@ urlpatterns = [
     re_path(r"^oauth/callback", home),
     opt_slash_path("device", device_approval_page),
     re_path(r"^.*", home_with_region_redirect),
+    # open-notion isolated feature URL registry (auto-discovers present f01..f80 routes)
 ]

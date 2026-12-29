@@ -1,11 +1,15 @@
-# Live agent e2e suite
+# Agent end-to-end tests
 
-Drives representative sessions **end to end** through the real adapter, the real
-binary (codex `app-server` / Claude Code CLI), and the real ai-gateway on a cheap
-model — parametrized across `claude` and `codex`. The only thing mocked is the
-host/UI client (a recording `sessionUpdate`, an auto-allow `requestPermission`,
-and real file read/write against a throwaway git repo). Nothing in the
-agent/model/tool path is stubbed.
+Run `pnpm test:e2e` in the agent package. The runner first checks both HTTP
+protocols, then starts the same Vitest suite with the real adapter binaries.
+Without a gateway credential it binds an ephemeral server to IPv4 loopback
+and supplies a per-run credential to the child process. This exercises tools,
+streaming, interruption, history and compaction without external model calls.
+The fixture serves only the scenarios below. It cannot verify model quality.
+
+Set `POSTHOG_CODE_E2E_GATEWAY_PERSONAL_API_KEY` and
+`POSTHOG_CODE_E2E_GATEWAY_URL` to exercise a live gateway. A configured live
+gateway never falls back to the fixture on failure.
 
 The test host answers questions and approves tools, but declines plan implementation handoffs so tests do not start extra model turns.
 The startup test waits for its Claude processes to exit before removing their temporary configuration.
@@ -66,44 +70,27 @@ side effects — never model prose — so they hold across adapters and cheap mo
 
 ## Running
 
-These never run under `pnpm test` or per-PR CI (the default vitest config only
-includes `src/**`). They are opt-in and cost a couple of short model turns.
-
-In CI they run as the **`e2e` job in `.github/workflows/test.yml`**, on pull
-requests only, after the unit + integration jobs pass. The job is opt-in and safe
-by default: it self-skips unless the repo variable `AGENT_E2E_ENABLED` is `true`
-with a `POSTHOG_CODE_E2E_GATEWAY_PERSONAL_API_KEY` secret against `https://ai-gateway.us.posthog.com`, and it never runs for fork PRs (their secrets
-are withheld, which would otherwise red the fail-loud token guard). Off by
-default, so it costs nothing until explicitly enabled; the codex arm self-skips if
-the native binary isn't on the runner.
+The Desktop workflow runs the E2E job after the unit and Electron jobs. The
+default Vitest configuration only includes `src/**`. Install the native Codex
+binary via the desktop app's download script before running these tests.
 
 ```bash
-# from packages/agent — reads the local dev API key from the posthog repo, runs both arms
+# From packages/agent/packages/agent
 bash e2e/run-e2e.sh
-
-# just one adapter (matches the (codex) / (claude) marker in every title)
 bash e2e/run-e2e.sh -t "(codex)"
 ```
-
-Prereqs: a local ai-gateway up (`bin/start-ai-gateway`) and the
-native codex binary present at `apps/code/resources/codex-acp/codex` (the codex
-arm self-skips if it is missing).
 
 ## Configuration (env)
 
 | Var | Default | Notes |
 | --- | --- | --- |
-| `POSTHOG_CODE_E2E_GATEWAY_PERSONAL_API_KEY` | — | Required. A `phs_` key, or a `phe_` dev token from `hogli gateway:token`. Requests carry `X-PostHog-Product: ci`. Without it every arm skips. |
+| `POSTHOG_CODE_E2E_GATEWAY_PERSONAL_API_KEY` | — | For a live run use a `phs_` key, or a `phe_` dev token from `hogli gateway:token`. Requests carry `X-PostHog-Product: ci`. Without it, the local gateway runs. |
 | `POSTHOG_CODE_E2E_GATEWAY_URL` | `http://localhost:8080` | ai-gateway base (codex appends `/v1`). |
 | `POSTHOG_CODE_E2E_CLAUDE_MODEL` | `claude-haiku-4-5` | Override if the gateway serves a different cheap Claude id. |
 | `POSTHOG_CODE_E2E_CODEX_MODEL` | `gpt-5-mini` | Cheapest codex id the local gateway serves; override if needed. |
 | `POSTHOG_CODE_E2E_CLAUDE_STRONG_MODEL` | `claude-sonnet-5-5` | Stronger Claude id for tests the cheap model can't handle (structured output). |
 | `POSTHOG_CODE_E2E_CODEX_STRONG_MODEL` | `gpt-5.5` | Stronger codex id for the same tests. |
-| `POSTHOG_REPO` | sibling `../posthog` | Where `run-e2e.sh` reads the local dev key from. |
 | `E2E_DEBUG` | — | `1` for verbose adapter logging. |
 
 If a default model isn't served by your gateway, the turn fails loudly (never a
 false green) — set the matching `E2E_*_MODEL`.
-
-Each arm self-skips with a visible reason (missing token / missing binary) rather
-than passing silently.

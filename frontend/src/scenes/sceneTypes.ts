@@ -9,6 +9,7 @@ import { AccessControlResourceType, ActivityScope } from '~/types'
 // If so, we can preload the scene's required chunks in parallel with the scene itself.
 
 export enum Scene {
+    OpenNotionControlPlane = 'OpenNotionControlPlane',
     Action = 'Action',
     Actions = 'Actions',
     AdvancedActivityLogs = 'AdvancedActivityLogs',
