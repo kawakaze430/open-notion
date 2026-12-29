@@ -25,6 +25,8 @@ class BinaryFrameType(IntEnum):
 def _validate(body: dict[str, Any], tenant: str) -> None:
     if not isinstance(body, dict) or _name(body.get("tenant_id")) != tenant:
         raise ValueError("Invalid frame scope.")
+    if set(body) != {"tenant_id", "session_id", "lamport_clock", "vector_clock", "payload"}:
+        raise ValueError("Unknown frame fields.")
     _name(body.get("session_id"))
     _amount(body.get("lamport_clock"))
     vector = body.get("vector_clock")

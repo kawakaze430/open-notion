@@ -6,6 +6,8 @@ import json
 import hashlib
 from typing import Any
 
+from posthog.open_notion_core.feature_results import Result
+
 EVENT_TYPE = "com.strataiq.r07.per_tenant_ai_cost_margin_finops.v1"
 MAX_AMOUNT = 2**63 - 1
 
@@ -35,7 +37,7 @@ def reconcile_finops_deltas(
     rates: dict[str, int],
     previous: dict[str, Any] | None = None,
     fallback_used: bool = False,
-) -> tuple[dict[str, Any], str, int, int]:
+) -> Result:
     """Return the cumulative snapshot and only the newly billable amounts."""
     _amount(revenue_usd_micros)
     _name(period)
@@ -104,4 +106,4 @@ def reconcile_finops_deltas(
             "audit_checksum": checksum,
         },
     }
-    return core, checksum, tokens, cost
+    return Result(core, checksum, tokens, cost)

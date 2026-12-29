@@ -33,6 +33,23 @@ def rates(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPEN_NOTION_FINOPS_RATES", '{"17":{"model":2}}')
 
 
+@pytest.fixture(autouse=True)
+def stream_cap(settings: Any) -> None:
+    settings.SSE_MAX_CONCURRENT_STREAMS_PER_PROCESS = 8
+
+
+def _stream_chunks(response: object) -> list[bytes]:
+    assert isinstance(response, StreamingHttpResponse)
+    return list(response.streaming_content)
+
+
+def test_authenticated_stream_respects_capacity(settings: Any) -> None:
+    settings.SSE_MAX_CONCURRENT_STREAMS_PER_PROCESS = 0
+    response = new_client(key_for()).get(URL, HTTP_ACCEPT="text/event-stream")
+    assert response.status_code == 503
+    assert response.has_header("Retry-After")
+
+
 def test_authentication_and_scopes() -> None:
     response = APIClient().get(URL)
     assert response.status_code == 401
@@ -88,8 +105,7 @@ def test_production_stream(suffix: str, accept: str) -> None:
     assert response.status_code == 200
     assert response["Content-Type"] == "text/event-stream"
     assert response["Cache-Control"] == "no-store"
-    assert isinstance(response, StreamingHttpResponse)
-    assert b"event: completed" in b"".join(response.streaming_content)
+    assert b"event: completed" in b"".join(_stream_chunks(response))
 
 
 def test_ledger_failure_rolls_back_every_write() -> None:
