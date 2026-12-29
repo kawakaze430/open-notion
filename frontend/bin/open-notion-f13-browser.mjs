@@ -7,7 +7,8 @@ import { commonConfig, esbuildBuild } from '@posthog/esbuilder'
 
 const outdir = resolve(process.argv[2])
 const { url, cookie } = JSON.parse(readFileSync(0, 'utf8'))
-if (!existsSync('dist/index.css')) {
+const stylesheet = JSON.parse(readFileSync('dist/preload-manifest.json', 'utf8')).css
+if (!/^static\/index(?:-[A-Z0-9]+)?\.css$/.test(stylesheet) || !existsSync(resolve('dist', stylesheet.slice(7)))) {
     throw new Error('Build the frontend before running the browser test.')
 }
 
@@ -36,10 +37,10 @@ await esbuildBuild({
         contents: `
             import { createRoot } from 'react-dom/client'
             import { resetContext } from 'kea'
-            import { OpenNotionF13ControlPlane } from './src/scenes/open_notion/features/OpenNotionF13ControlPlane'
+            import { ProjectUsageReports } from './src/scenes/open_notion/ProjectUsageReports'
 
             resetContext({})
-            createRoot(document.getElementById('root')).render(<OpenNotionF13ControlPlane projectId={17} />)
+            createRoot(document.getElementById('root')).render(<ProjectUsageReports projectId={17} />)
         `,
     },
 })
@@ -59,7 +60,7 @@ try {
         if (target.pathname === '/open-notion') {
             return route.fulfill({
                 contentType: 'text/html',
-                body: '<link rel="stylesheet" href="/static/index.css"><div id="root"></div><script type="module" src="/static/app.js"></script>',
+                body: `<link rel="stylesheet" href="/${stylesheet}"><div id="root"></div><script type="module" src="/static/app.js"></script>`,
             })
         }
         if (target.pathname.startsWith('/static/')) {
@@ -75,28 +76,30 @@ try {
             if (keys.length === 1) {
                 const response = await route.fetch()
                 if (response.status() !== 201) {
-                    throw new Error('Create failed before simulating a lost response')
+                    throw new Error(`Create returned HTTP ${response.status()} before simulating a lost response`)
                 }
                 return route.abort()
             }
         }
         return route.continue()
     })
-    const click = (name) => page.getByRole('button', { name, exact: true }).click()
+    const panel = page.getByRole('region', { name: 'Workflow events', exact: true })
+    const click = (name) => panel.getByRole('button', { name, exact: true }).click()
     await page.goto(url + '/open-notion')
-    await page.getByText('No records in this project.').waitFor()
+    await page.getByRole('heading', { name: 'Usage reports', exact: true }).waitFor()
+    await panel.getByText('No records in this project.').waitFor()
     await click('Create record')
     await click('Retry')
     await click('Mark reviewed')
-    await page.getByText('reviewed', { exact: true }).waitFor()
+    await panel.getByText('reviewed', { exact: true }).waitFor()
     if (keys.length !== 2 || !keys[0] || keys[0] !== keys[1]) {
         throw new Error('Create retry lost its original key')
     }
     await page.reload()
-    await page.getByText('reviewed', { exact: true }).waitFor()
+    await panel.getByText('reviewed', { exact: true }).waitFor()
     await click('Remove')
     await click('Confirm removal')
-    await page.getByText('No records in this project.').waitFor()
+    await panel.getByText('No records in this project.').waitFor()
     await page.context().clearCookies()
     await page.reload()
     await page.getByRole('alert').waitFor()

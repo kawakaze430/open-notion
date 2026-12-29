@@ -3527,15 +3527,9 @@ describe('Cyclotron V2', () => {
             const client = new Client({ connectionString: sessionUrl(applicationName, 'custom') })
             await client.connect()
             try {
-                await client.query('TRUNCATE cyclotron_jobs')
-                await client.query(
-                    `INSERT INTO cyclotron_jobs (id, team_id, queue_name, status, priority, scheduled, created, last_transition)
-                     SELECT gen_random_uuid(), 1, $1, 'available', (g % 3)::smallint,
-                            NOW() + interval '1 hour' + g * interval '1 minute', NOW(), NOW()
-                     FROM generate_series(1, $2::int) g`,
-                    [BACKLOG_QUEUE, BACKLOG_ROWS * 2]
-                )
-                await client.query('ANALYZE cyclotron_jobs')
+                // Both measurements must use the same statistics, collected before any email rows exist.
+                // Reuse the 40k unrelated rows and remove only the previous probe's claim.
+                await client.query("DELETE FROM cyclotron_jobs WHERE queue_name = 'email'")
                 await client.query(
                     `INSERT INTO cyclotron_jobs (id, team_id, queue_name, status, priority, scheduled, created, last_transition, dequeue_seq)
                      SELECT gen_random_uuid(), 1, 'email', 'available', (g % 3)::smallint,
@@ -3562,13 +3556,16 @@ describe('Cyclotron V2', () => {
                         Promise.resolve(markPolled())
                     )
                 }
+                await seed(BACKLOG_QUEUE, 0, BACKLOG_ROWS * 2)
                 await seedEmailAfterAnalyze(0)
                 const withoutBacklog = await buffersReadBy(claimOnce, mode)
                 await seedEmailAfterAnalyze(BACKLOG_ROWS)
                 const withBacklog = await buffersReadBy(claimOnce, mode)
 
                 expect(withBacklog - withoutBacklog).toBeLessThan(BACKLOG_BUFFER_BUDGET_WITH_CLAIM_INDEX_WRITES)
-            }
+            },
+            // Include fixture DDL, vacuum and three backend shutdowns. The 1s poll deadline and buffer limit stay strict.
+            15_000
         )
     })
 

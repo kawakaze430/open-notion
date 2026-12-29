@@ -5,12 +5,17 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from django.test import Client
 
 from posthog.open_notion_core.models import OpenNotionTenantMembership, OpenNotionUsageLedger
 
 
-def test_f13_browser(live_server: Any, client: Client, django_user_model: Any, tmp_path: Path) -> None:
+def test_f13_browser(
+    live_server: Any, client: Client, django_user_model: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPEN_NOTION_R03_SIGNING_KEY", "test" * 8)
     user = django_user_model.objects.create_user(username="operator")
     client.force_login(user)
     OpenNotionTenantMembership.objects.create(tenant_id="17", actor_id=str(user.pk), permissions=["r07:write"])

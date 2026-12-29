@@ -77,6 +77,7 @@ const harness = (): ProtocolTestHarness => ({
     baseUrl: new URL('http://hono.test'),
     fetch: fetchViaApp,
     token: 'phx_integration_test_token',
+    token2: 'phx_integration_test_token_other_session',
     stateless: true,
     gracefulUnknown: true,
     publicRoutes: true,

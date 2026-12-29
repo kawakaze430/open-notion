@@ -1,23 +1,12 @@
-"""Shared pytest bootstrap configuring in-memory Django settings for isolated feature tests."""
+"""Shared regression fixtures for the migrated Open Notion app."""
 
-from __future__ import annotations
+import secrets
 
-import django
-from django.conf import settings
+import pytest
 
-if not settings.configured:
-    settings.configure(
-        DEBUG=True,
-        SECRET_KEY="test-only-django-settings-key-not-used-for-signing",
-        DATABASES={"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}},
-        INSTALLED_APPS=[
-            "django.contrib.contenttypes",
-            "django.contrib.auth",
-            "rest_framework",
-            "posthog.open_notion_core",
-        ],
-        DEFAULT_AUTO_FIELD="django.db.models.BigAutoField",
-        USE_TZ=True,
-        TIME_ZONE="UTC",
-    )
-    django.setup()
+from posthog.open_notion_core.auth_guard import SIGNING_SECRET_ENV
+
+
+@pytest.fixture(autouse=True)
+def signing_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(SIGNING_SECRET_ENV, secrets.token_urlsafe(48))
