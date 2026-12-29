@@ -22,6 +22,7 @@ from rest_framework.test import APIClient
 
 from posthog.open_notion_core.feature_models.f20_models import OpenNotionF20BillingEntitlementState, StripeReceipt
 from posthog.open_notion_core.features.f20_stripe_events import active_receipt
+from posthog.open_notion_core.features.f20_stripe_usage_billing import billing_plan
 from posthog.open_notion_core.models import (
     OpenNotionApiKey,
     OpenNotionCircuitBreakerState,
@@ -233,6 +234,26 @@ def test_plan_change_idempotency_conflict_and_charge_replay(secret: str) -> None
     assert deliver(event, secret).status_code == 409
     assert deliver({**event, "id": "evt_other"}, secret).status_code == 409
     assert OpenNotionUsageLedger.objects.count() == 3
+
+
+def test_cached_plan_rechecks_receipts_and_expiry(secret: str, django_assert_num_queries: Any) -> None:
+    payment = invoice("cached", 100, 200)
+    assert deliver(payment, secret).status_code == 200
+    assert billing_plan("17", 150) == ("pro", "in_cached")
+    with django_assert_num_queries(1):
+        assert billing_plan("17", 150) == ("pro", "in_cached")
+    assert billing_plan("18", 150)[0] == "free"
+    assert billing_plan("17", 200)[0] == "free"
+    cancellation = {
+        **payment,
+        "id": "evt_same_second",
+        "type": "customer.subscription.deleted",
+        "created": 150,
+        "data": {"object": {"id": "sub_A", "customer": "cus_A", "status": "canceled", "ended_at": 150}},
+    }
+    assert deliver(cancellation, secret).status_code == 200
+    assert billing_plan("17", 150)[0] == "free"
+    assert billing_plan("17", 149)[0] == "pro"
 
 
 def test_out_of_order_renewal_proration_and_cancellation(secret: str) -> None:

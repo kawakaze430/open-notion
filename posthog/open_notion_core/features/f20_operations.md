@@ -10,6 +10,8 @@ Stripe signs the raw body. Keep the server clock in sync. The receiver accepts s
 
 Submit usage to `/api/v2/open_notion/stripe-usage-metering-self-serve-billing/` with a fresh `Idempotency-Key` per operation. Retry the same body and key after an uncertain result. Use unique window IDs per project across all reporters. A sliding window must contain incremental usage only. Clients can check an expected tier but cannot activate it. Removing a report retains its usage and window IDs.
 
+The process cache holds up to 1,024 plan and invoice ID pairs. Reads check the latest project receipt in PostgreSQL and the effective second. Append cancellations and corrections through the webhook. Editing or deleting existing receipts in place can invalidate those assumptions. Quota calculations always read the stored usage.
+
 During a provider outage the last verified paid interval still applies until cancellation or expiry. Projects without an active receipt use the free limits. Reconcile rejected or delayed deliveries in the Stripe test dashboard and resend missing events. Check the ledger and receipt count before resuming usage submissions.
 
 Keep receipts, deduplication records and window history through the full replay and financial retention period. Before reversing to `0002_immutable_ledger`, stop submissions and webhook delivery, export the F20 tables and back up the ledger and replay records together. Reversal drops the F20 tables. Restore them consistently before re-enabling delivery so prior retry records still reference valid data.

@@ -6,6 +6,7 @@ import re
 import json
 import time
 from collections.abc import Iterator
+from functools import lru_cache
 from typing import Any
 
 from django.db.models import BigIntegerField, Sum
@@ -15,7 +16,7 @@ from django.db.models.functions import Cast
 from posthog.open_notion_core.auth_guard import AuthenticatedPrincipal, AuthGuardError, _lock_scope, sha256_hex
 from posthog.open_notion_core.batch1_repository import Batch1Repository
 from posthog.open_notion_core.feature_api import FeatureView, Result, Row, frame
-from posthog.open_notion_core.feature_models.f20_models import OpenNotionF20BillingEntitlementState
+from posthog.open_notion_core.feature_models.f20_models import OpenNotionF20BillingEntitlementState, StripeReceipt
 from posthog.open_notion_core.features.f20_stripe_events import active_receipt
 
 EVENT_TYPE = "com.strataiq.r07.stripe_usage_metering_self_serve_billing.v1"
@@ -33,6 +34,24 @@ PLAN_ENTITLEMENTS: dict[str, dict[str, Any]] = {
     },
 }
 VALID_WINDOWS: frozenset[str] = frozenset({"tumbling", "sliding"})
+
+
+@lru_cache(maxsize=1024)
+def _plan_at_revision(tenant: str, now: int, _revision: tuple[int, str]) -> tuple[str, str] | None:
+    receipt = active_receipt(tenant, now)
+    return (receipt.tier, receipt.source_id) if receipt else None
+
+
+def billing_plan(tenant: str, now: int) -> tuple[str, str]:
+    """Read under the same project lock as webhook writes. Usage totals are always read fresh."""
+    # Receipts are append-only. A new invoice or cancellation changes the key on every worker,
+    # even if it arrives in the same second. The timestamp covers scheduled starts and expiry.
+    latest = StripeReceipt.objects.filter(tenant_id=tenant).order_by("-pk").values_list("pk", "event_id").first()
+    if latest:
+        plan = _plan_at_revision(tenant, now, latest)
+        if plan:
+            return plan
+    return "free", time.strftime("free-%Y-%m", time.gmtime(now))
 
 
 def _windows(value: object) -> list[Row]:
@@ -125,11 +144,9 @@ class StripeUsageSelfServeBillingView(FeatureView):
         windows = _windows(data.get("usage_windows"))
         _lock_scope(self.feature, tenant)
         now = int(time.time())
-        receipt = active_receipt(tenant, now)
-        tier = receipt.tier if receipt else "free"
+        tier, period = billing_plan(tenant, now)
         if data.get("plan_tier", tier) != tier:
             raise AuthGuardError(403, "plan_unavailable", "The requested plan is not active for this project.")
-        period = receipt.source_id if receipt else time.strftime("free-%Y-%m", time.gmtime(now))
         # Soft deletes hide reports without refunding usage or freeing window IDs.
         accepted = OpenNotionF20BillingEntitlementState.objects.filter(tenant_id=tenant, payload_json__entitled=True)
         if accepted.filter(payload_json__window_ids__has_any_keys=[w["window_id"] for w in windows]).exists():

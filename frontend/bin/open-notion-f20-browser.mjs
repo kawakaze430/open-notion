@@ -37,10 +37,10 @@ await esbuildBuild({
         contents: `
             import { createRoot } from 'react-dom/client'
             import { resetContext } from 'kea'
-            import { OpenNotionF20ControlPlane } from './src/scenes/open_notion/features/OpenNotionF20ControlPlane'
+            import { ProjectUsageReports } from './src/scenes/open_notion/ProjectUsageReports'
 
             resetContext({})
-            createRoot(document.getElementById('root')).render(<OpenNotionF20ControlPlane projectId={17} />)
+            createRoot(document.getElementById('root')).render(<ProjectUsageReports projectId={17} />)
         `,
     },
 })
@@ -76,28 +76,30 @@ try {
             if (keys.length === 1) {
                 const response = await route.fetch()
                 if (response.status() !== 201) {
-                    throw new Error('Create failed before simulating a lost response')
+                    throw new Error(`Create returned HTTP ${response.status()} before simulating a lost response`)
                 }
                 return route.abort()
             }
         }
         return route.continue()
     })
-    const click = (name) => page.getByRole('button', { name, exact: true }).click()
+    const panel = page.getByRole('region', { name: 'Billing usage', exact: true })
+    const click = (name) => panel.getByRole('button', { name, exact: true }).click()
     await page.goto(url + '/open-notion')
-    await page.getByText('No records in this project.').waitFor()
+    await page.getByRole('heading', { name: 'Usage reports', exact: true }).waitFor()
+    await panel.getByText('No records in this project.').waitFor()
     await click('Create record')
     await click('Retry')
     await click('Mark reviewed')
-    await page.getByText('reviewed', { exact: true }).waitFor()
+    await panel.getByText('reviewed', { exact: true }).waitFor()
     if (keys.length !== 2 || !keys[0] || keys[0] !== keys[1]) {
         throw new Error('Create retry lost its original key')
     }
     await page.reload()
-    await page.getByText('reviewed', { exact: true }).waitFor()
+    await panel.getByText('reviewed', { exact: true }).waitFor()
     await click('Remove')
     await click('Confirm removal')
-    await page.getByText('No records in this project.').waitFor()
+    await panel.getByText('No records in this project.').waitFor()
     await page.context().clearCookies()
     await page.reload()
     await page.getByRole('alert').waitFor()
