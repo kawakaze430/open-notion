@@ -17,8 +17,13 @@ from rest_framework.test import APIClient
 
 from posthog.open_notion_core.auth_guard import AuthGuardError
 from posthog.open_notion_core.feature_models.f09_models import OpenNotionF09OutboxEvent, OpenNotionF09RebacIncidentState
-from posthog.open_notion_core.features.f09_rebac_tenant_isolation import replay_tenant_outbox
-from posthog.open_notion_core.models import OpenNotionApiKey, OpenNotionIdempotencyRecord, OpenNotionUsageLedger
+from posthog.open_notion_core.features.f09_rebac_tenant_isolation import SERVICE, authorize, replay_tenant_outbox
+from posthog.open_notion_core.models import (
+    OpenNotionApiKey,
+    OpenNotionIdempotencyRecord,
+    OpenNotionRateLimitBucket,
+    OpenNotionUsageLedger,
+)
 from posthog.open_notion_core.tests.test_usage_views import key_for, new_client, write
 
 pytestmark = pytest.mark.django_db
@@ -181,3 +186,34 @@ def test_transactional_outbox_replay_after_outage(r22: MagicMock) -> None:
     assert replay_tenant_outbox("17")["delivered"] == 0
     assert OpenNotionF09OutboxEvent.objects.get().attempts == 2
     assert OpenNotionUsageLedger.objects.count() == 1
+
+
+def test_r22_adapts_before_remote_call_and_isolates_tenants(r22: MagicMock) -> None:
+    r22.side_effect = AuthGuardError(503, "offline", "Offline.")
+    with pytest.raises(AuthGuardError):
+        authorize("17", "alice", "workspace", "view")
+    bucket = OpenNotionRateLimitBucket.objects.get(tenant_id="17", bucket_key=SERVICE)
+    bucket.tokens = 1
+    bucket.refill_per_sec = 0
+    bucket.save(update_fields=["tokens", "refill_per_sec"])
+    r22.side_effect = None
+    with pytest.raises(AuthGuardError) as limited:
+        authorize("17", "alice", "workspace", "view")
+    assert limited.value.status_code == 429
+    assert r22.call_count == 1
+    assert authorize("18", "alice", "workspace", "view") == "revision"
+
+
+def test_interleaved_success_does_not_erase_the_breaker_window(r22: MagicMock) -> None:
+    for index in range(5):
+        r22.side_effect = AuthGuardError(503, "offline", "Offline.")
+        with pytest.raises(AuthGuardError) as failed:
+            authorize("17", "alice", "workspace", "view")
+        assert failed.value.status_code == 503
+        r22.side_effect = None
+        if index < 4:
+            assert authorize("17", "alice", "workspace", "view") == "revision"
+    with pytest.raises(AuthGuardError) as opened:
+        authorize("17", "alice", "workspace", "view")
+    assert opened.value.code == "circuit_breaker_open"
+    assert r22.call_count == 9

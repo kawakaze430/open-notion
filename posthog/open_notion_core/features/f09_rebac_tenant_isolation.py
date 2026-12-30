@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from django.db import transaction
@@ -14,6 +15,7 @@ from posthog.open_notion_core.auth_guard import (
     AuthGuardError,
     _lock_scope,
     check_circuit_breaker,
+    enforce_rate_limit,
     record_circuit_failure,
     record_circuit_success,
 )
@@ -27,6 +29,7 @@ from posthog.open_notion_core.features.f09_permissions import (
     permission_request,
     relationship_update,
 )
+from posthog.open_notion_core.models import OpenNotionCircuitBreakerState
 from posthog.open_notion_core.partner import partner_post
 from posthog.open_notion_core.shared_domain_helpers import evaluate_rebac_graph, expand_permission_tree
 
@@ -42,7 +45,16 @@ SERVICE = "r07-f09-rebac"
 
 
 def authorize(tenant: str, actor: str, resource: str, permission: str) -> str:
-    check_circuit_breaker(tenant, SERVICE)
+    state = check_circuit_breaker(tenant, SERVICE)
+    # Limit calls before the remote decision, including denials, cached retries and outbox replays.
+    failures = (
+        OpenNotionCircuitBreakerState.objects.filter(tenant_id=tenant, service_key=SERVICE)
+        .values_list("failure_timestamps", flat=True)
+        .first()
+    )
+    cutoff = time.time() - 30
+    cost = 1 + sum(float(ts) >= cutoff for ts in failures or [])
+    enforce_rate_limit(tenant, SERVICE, cost=cost)
     try:
         body = permission_request(tenant, actor, resource, permission)
         decision = partner_post("R22", "/v1/permissions/check", body)
@@ -53,7 +65,9 @@ def authorize(tenant: str, actor: str, resource: str, permission: str) -> str:
         if exc.status_code in (429, 503):
             record_circuit_failure(tenant, SERVICE)
         raise
-    record_circuit_success(tenant, SERVICE)
+    # A success inside the sliding window must not erase the other recent failures.
+    if state == "half_open":
+        record_circuit_success(tenant, SERVICE)
     return token
 
 
