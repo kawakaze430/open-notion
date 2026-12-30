@@ -1,8 +1,9 @@
+from copy import deepcopy
 from typing import Any
 
 import unittest
 
-from posthog.open_notion_core.features.f12_approval import binding, transition, validate_tool
+from posthog.open_notion_core.features.f12_approval import _validator, binding, transition, validate_tool
 
 POLICY: dict[str, Any] = {
     "requires_approval": True,
@@ -19,6 +20,21 @@ INPUT = {"tool_name": "search", "arguments": {"query": "launch"}}
 
 
 class ToolPolicyTest(unittest.TestCase):
+    def test_cached_schema_checks_each_call_and_tracks_policy_changes(self) -> None:
+        policy = deepcopy(POLICY)
+        registry = {"search": policy}
+        validate_tool(registry, INPUT)
+        hits = _validator.cache_info().hits
+        with self.assertRaises(ValueError):
+            validate_tool(registry, {"tool_name": "search", "arguments": {"query": 1}})
+        self.assertEqual(_validator.cache_info().hits, hits + 1)
+        policy["schema"]["properties"]["query"]["maxLength"] = 3
+        with self.assertRaises(ValueError):
+            validate_tool(registry, INPUT)
+        policy["schema"]["properties"]["query"] = {"$ref": "https://example.invalid/schema"}
+        with self.assertRaises(ValueError):
+            validate_tool(registry, INPUT)
+
     def test_strict_schema(self) -> None:
         registry = {"search": POLICY}
         self.assertEqual(validate_tool(registry, INPUT), POLICY)

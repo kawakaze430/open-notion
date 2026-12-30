@@ -6,6 +6,7 @@ import re
 import hmac
 import json
 import hashlib
+from functools import lru_cache
 from importlib import import_module
 from typing import Any
 
@@ -31,6 +32,19 @@ def _local_only(value: Any) -> None:
             _local_only(child)
 
 
+@lru_cache(maxsize=128)
+def _validator(schema_bytes: bytes) -> Any:
+    """Cache only the server schema. Always validate the request and recheck the current grant."""
+    schema = json.loads(schema_bytes)
+    _local_only(schema)
+    module = import_module("jsonschema")
+    try:
+        module.Draft202012Validator.check_schema(schema)
+    except module.exceptions.SchemaError as exc:
+        raise ValueError("Invalid tool schema.") from exc
+    return module.Draft202012Validator(schema)
+
+
 def validate_tool(registry: Row, data: Row) -> Row:
     name = data.get("tool_name")
     args = data.get("arguments")
@@ -52,14 +66,8 @@ def validate_tool(registry: Row, data: Row) -> Row:
         or schema.get("additionalProperties") is not False
     ):
         raise ValueError("Invalid MCP policy.")
-    _local_only(schema)
-    module = import_module("jsonschema")
-    try:
-        module.Draft202012Validator.check_schema(schema)
-        if not module.Draft202012Validator(schema).is_valid(args):
-            raise ValueError("Invalid MCP parameters.")
-    except module.exceptions.SchemaError as exc:
-        raise ValueError("Invalid tool schema.") from exc
+    if not _validator(canonical(schema)).is_valid(args):
+        raise ValueError("Invalid MCP parameters.")
     return policy
 
 
