@@ -8,6 +8,7 @@ from typing import Any
 from django.test import Client
 
 from posthog.open_notion_core.models import OpenNotionTenantMembership, OpenNotionUsageLedger
+from posthog.open_notion_core.tests.test_f12_isolated import partners as partners
 
 
 def test_f12_browser(
