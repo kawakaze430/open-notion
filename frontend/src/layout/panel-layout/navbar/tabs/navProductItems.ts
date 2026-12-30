@@ -66,6 +66,12 @@ export function getNavProductPages(): FileSystemImport[] {
                       }
                     : item
         ),
+        {
+            path: 'Usage reports',
+            category: 'Data management',
+            iconType: 'activity',
+            href: urls.openNotionControlPlane(),
+        },
         ...getDefaultTreeData(),
     ]
 }

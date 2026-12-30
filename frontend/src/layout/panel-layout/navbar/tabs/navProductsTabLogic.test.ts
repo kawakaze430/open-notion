@@ -46,6 +46,7 @@ describe('navProductsTabLogic', () => {
             urls.projectRoot(),
             urls.activity(ActivityTab.ExploreEvents),
             urls.persons(),
+            urls.openNotionControlPlane(),
             ...registry
                 .filter((item) => item.href && (!item.flag || enabled) && !definitionsTabHrefs.has(item.href))
                 .map((item) => item.href),

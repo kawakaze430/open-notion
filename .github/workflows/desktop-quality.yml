@@ -126,7 +126,13 @@ jobs:
 
             - name: Run Biome on the agent workspace
               working-directory: packages/agent
-              run: biome ci .
+              run: |
+                  if ! biome ci .; then
+                      # Biome's GitHub reporter can emit errors only as annotations.
+                      # Print actionable diagnostics in the job log as well.
+                      biome check . --diagnostic-level=error
+                      exit 1
+                  fi
 
             - name: Setup Node
               # nosemgrep: yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag
