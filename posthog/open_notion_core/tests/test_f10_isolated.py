@@ -153,9 +153,9 @@ def test_throttling_sends_only_redacted_prompts_and_scrubs_provider_output(route
     client = new_client(key_for())
     router.side_effect = [
         AuthGuardError(429, "busy", "Retry."),
-        {"choices": [{"message": {"content": "a@example.org"}}], "usage": {"total_tokens": 10}},
+        {"choices": [{"message": {"content": "a@example.org and a&#64;example.org"}}], "usage": {"total_tokens": 10}},
     ]
-    response = write(client, {**DATA, "prompt": "email b@example.org"}, url=URL)
+    response = write(client, {**DATA, "prompt": "email b@example.org or b%EF%BC%A0example.org"}, url=URL)
     assert response.status_code == 201
     assert response.json()["record"]["payload_json"]["fallback_used"]
     assert router.call_count == 2

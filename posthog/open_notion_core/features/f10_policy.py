@@ -1,6 +1,7 @@
 """Routing uses the tenant catalog and redacts both sides of every provider call."""
 
 import re
+import html
 import math
 import unicodedata
 from collections.abc import Sequence
@@ -8,6 +9,7 @@ from typing import Any, NamedTuple
 from urllib.parse import unquote
 
 DLP_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("credential", re.compile(r"(?i)\b(?:bearer\s+|(?:api[_-]?key|password|secret|token)\s*[:=]\s*)[^\s,;]+")),
     ("pem_private_key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
     ("aws_access_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("gcp_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
@@ -38,15 +40,15 @@ class Route(NamedTuple):
 
 
 def sanitize(text: str) -> str:
-    if not isinstance(text, str) or not 0 < len(text.strip()) <= 32000:
+    if not isinstance(text, str) or len(text) > 32000 or not text.strip():
         raise ValueError("Invalid prompt.")
     cleaned = unicodedata.normalize("NFKC", text)
     for _ in range(3):
-        decoded = unquote(cleaned)
+        decoded = unicodedata.normalize("NFKC", unquote(html.unescape(cleaned)))
         if decoded == cleaned:
             break
         cleaned = decoded
-    if unquote(cleaned) != cleaned:
+    if len(cleaned) > 32000 or not cleaned.strip() or unquote(html.unescape(cleaned)) != cleaned:
         raise ValueError("Unsupported prompt encoding.")
     for name, pattern in DLP_PATTERNS:
         if name in {"prompt_injection", "pem_private_key"} and pattern.search(cleaned):
@@ -107,14 +109,20 @@ def routes(catalog: dict[str, Any], prompt: str, limit: int, available: int) -> 
     if not isinstance(candidates, list) or not 1 <= len(candidates) <= 50:
         raise ValueError("Invalid model catalog.")
     for item in candidates:
-        if not isinstance(item, dict) or not item.get("model_id") or not item.get("provider"):
+        if not isinstance(item, dict) or any(
+            not isinstance(item.get(key), str) or not item[key].strip() for key in ("model_id", "provider")
+        ):
             raise ValueError("Missing model identity.")
         for k in ("cost_per_1k_micros", "quality_score", "p95_latency_ms"):
             if type(item.get(k)) not in (int, float) or not math.isfinite(item[k]) or item[k] <= 0:
                 raise ValueError("Invalid routing metric.")
     frontier, _ = compute_pareto_frontier(candidates)
     weights = catalog.get("weights", [0.5, 0.25, 0.25])
-    if not isinstance(weights, list) or len(weights) != 3 or any(type(n) not in (float, int) or n < 0 for n in weights):
+    if (
+        not isinstance(weights, list)
+        or len(weights) != 3
+        or any(type(n) not in (float, int) or not math.isfinite(n) or n < 0 for n in weights)
+    ):
         raise ValueError("Invalid policy weights.")
 
     def rank(model: dict[str, Any]) -> float:
