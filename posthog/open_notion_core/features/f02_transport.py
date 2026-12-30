@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from concurrent.futures import CancelledError
 from importlib import import_module
 from typing import Any, Protocol
@@ -24,7 +24,7 @@ METHOD = f"/{SERVICE}/EvaluateStream"
 
 
 class RpcContext(Protocol):
-    def invocation_metadata(self) -> tuple[tuple[str, str], ...]: ...
+    def invocation_metadata(self) -> Sequence[tuple[str, str | bytes]]: ...
     def is_active(self) -> bool: ...
     def abort(self, code: Any, details: str) -> None: ...
 
@@ -50,7 +50,14 @@ def _request(authorization: str, key: str, body: bytes = b"") -> WSGIRequest:
 
 def evaluate_stream(messages: Iterator[bytes], context: RpcContext) -> Iterator[bytes]:
     """Acknowledge each chunk before reading the next. Only a clean half-close commits the batch."""
-    headers = dict(context.invocation_metadata())
+    headers: dict[str, str] = {}
+    for field, value in context.invocation_metadata():
+        if field not in {"authorization", "idempotency-key", "evaluator-name"}:
+            continue
+        if field in headers or not isinstance(value, str):
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Ambiguous evaluator metadata.")
+            return
+        headers[field] = value
     auth = headers.get("authorization", "")
     key = headers.get("idempotency-key", "")
     name = headers.get("evaluator-name", "stream")
