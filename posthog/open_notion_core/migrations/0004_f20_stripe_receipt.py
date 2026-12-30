@@ -27,7 +27,8 @@ class Migration(migrations.Migration):
             options={
                 "db_table": "open_notion_stripe_receipts_f20",
                 "indexes": [
-                    models.Index(fields=["tenant_id", "subscription_id", "starts_at"], name="on_f20_subscription")
+                    models.Index(fields=["tenant_id", "subscription_id", "starts_at"], name="on_f20_subscription"),
+                    models.Index(fields=["tenant_id", "-id"], name="on_f20_latest_receipt"),
                 ],
                 "constraints": [
                     models.UniqueConstraint(fields=("tenant_id", "source_id"), name="on_f20_unique_receipt"),

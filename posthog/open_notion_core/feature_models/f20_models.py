@@ -49,4 +49,7 @@ class StripeReceipt(models.Model):
                 name="on_f20_valid_period",
             ),
         ]
-        indexes = [models.Index(fields=["tenant_id", "subscription_id", "starts_at"], name="on_f20_subscription")]
+        indexes = [
+            models.Index(fields=["tenant_id", "subscription_id", "starts_at"], name="on_f20_subscription"),
+            models.Index(fields=["tenant_id", "-id"], name="on_f20_latest_receipt"),
+        ]

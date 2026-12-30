@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
+from django.db import connection
 from django.db.models import BigIntegerField, Sum
 from django.db.models.fields.json import KeyTextTransform
 from django.db.models.functions import Cast
@@ -17,7 +18,7 @@ from django.db.models.functions import Cast
 from posthog.open_notion_core.auth_guard import AuthenticatedPrincipal, AuthGuardError, _lock_scope, sha256_hex
 from posthog.open_notion_core.batch1_repository import Batch1Repository
 from posthog.open_notion_core.feature_api import FeatureView, Result, Row, frame
-from posthog.open_notion_core.feature_models.f20_models import OpenNotionF20BillingEntitlementState, StripeReceipt
+from posthog.open_notion_core.feature_models.f20_models import OpenNotionF20BillingEntitlementState
 from posthog.open_notion_core.features.f20_stripe_events import active_receipt
 
 EVENT_TYPE = "com.strataiq.r07.stripe_usage_metering_self_serve_billing.v1"
@@ -53,7 +54,12 @@ def billing_plan(tenant: str, now: int) -> BillingPlan:
     """Read under the same project lock as webhook writes. Usage totals are always read fresh."""
     # Receipts are append-only. A new invoice or cancellation changes the key on every worker,
     # even if it arrives in the same second. The timestamp covers scheduled starts and expiry.
-    latest = StripeReceipt.objects.filter(tenant_id=tenant).order_by("-pk").values_list("pk", "event_id").first()
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT id, event_id FROM open_notion_stripe_receipts_f20 WHERE tenant_id = %s ORDER BY id DESC LIMIT 1",
+            [tenant],
+        )
+        latest = cursor.fetchone()
     if latest:
         plan = _plan_at_revision(tenant, now, latest)
         if plan:

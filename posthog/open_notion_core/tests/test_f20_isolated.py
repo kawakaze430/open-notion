@@ -256,6 +256,19 @@ def test_cached_plan_rechecks_receipts_and_expiry(secret: str, django_assert_num
     assert billing_plan("17", 149).tier == "pro"
 
 
+def test_another_projects_invoice_does_not_replace_the_cached_revision(
+    secret: str, django_assert_num_queries: Any
+) -> None:
+    assert deliver(invoice("first", 100, 200), secret).status_code == 200
+    first = billing_plan("17", 150)
+    other = invoice("second", 100, 200)
+    other["data"]["object"]["customer"] = "cus_B"
+    assert deliver(other, secret).status_code == 200
+    assert billing_plan("18", 150).period == "in_second"
+    with django_assert_num_queries(1):
+        assert billing_plan("17", 150) == first == BillingPlan(tier="pro", period="in_first")
+
+
 def test_out_of_order_renewal_proration_and_cancellation(secret: str) -> None:
     assert deliver(invoice("renew", 200, 300), secret).status_code == 200
     assert deliver(invoice("initial", 100, 200), secret).status_code == 200
