@@ -9,6 +9,7 @@ import json
 import base64
 import hashlib
 import unicodedata
+from ipaddress import IPv6Address
 from typing import Any, NamedTuple
 from urllib.parse import unquote
 
@@ -37,7 +38,7 @@ PII_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ssn", re.compile(r"\b\d{3}-\d{2}-\d{4}\b")),
     (
         "ipv6",
-        re.compile(r"\b(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}\b"),
+        re.compile(r"(?<![\w:])(?=[0-9a-fA-F]{0,4}:)[0-9a-fA-F:]{2,39}(?:\.\d{1,3}){0,3}(?![\w:])"),
     ),
     (
         "ipv4",
@@ -101,6 +102,16 @@ def _pseudonymize_value(
     return f"pii_{digest}"
 
 
+def _normalize_for_inspection(text: str) -> str:
+    normalized = unicodedata.normalize("NFKC", text)
+    for _ in range(3):
+        decoded = unicodedata.normalize("NFKC", unquote(html.unescape(normalized)))
+        if normalized == decoded:
+            break
+        normalized = decoded
+    return normalized
+
+
 def _scrub_string(
     text: str,
     *,
@@ -110,12 +121,7 @@ def _scrub_string(
     counts: dict[str, int],
 ) -> str:
     # Decode only for inspection. Encoded content containing PII is removed as a unit.
-    normalized = unicodedata.normalize("NFKC", text)
-    for _ in range(3):
-        decoded = unquote(html.unescape(normalized))
-        if normalized == decoded:
-            break
-        normalized = decoded
+    normalized = _normalize_for_inspection(text)
     if re.search(r"%[a-fA-F0-9]{2}", normalized):
         counts["secret"] += 1
         return "[REDACTED:ENCODED]"
@@ -136,6 +142,11 @@ def _scrub_string(
             matched_text = match.group(0)
             if pii_kind == "credit_card" and not is_valid_luhn(matched_text):
                 return matched_text
+            if pii_kind == "ipv6":
+                try:
+                    IPv6Address(matched_text)
+                except ValueError:
+                    return matched_text
             counts[pii_kind] += 1
             if mode == "redact":
                 return f"[REDACTED:{pii_kind.upper()}]"
@@ -166,12 +177,13 @@ def _scrub_value(
     if isinstance(value, dict):
         result: dict[str, Any] = {}
         for key, item in value.items():
-            normalized = re.sub("[^a-z]", "", unquote(key).casefold())
+            normalized = re.sub("[^a-z]", "", _normalize_for_inspection(key).casefold())
             safe_key = _scrub_string(key, tenant_id=tenant_id, mode=mode, signing_secret=signing_secret, counts=counts)
             if safe_key in result:
                 raise ValueError("Ambiguous keys after redaction.")
-            if re.search(
-                r"password|authorization|token|apikey|secret|cookie|credential|privatekey|email|ssn", normalized
+            if safe_key == "[REDACTED:ENCODED]" or re.search(
+                r"password|authorization|token|apikey|secret|cookie|credential|privatekey|email|ssn|phone|mobile|telephone",
+                normalized,
             ):
                 counts["secret"] += 1
                 result[safe_key] = "[REDACTED:SECRET]"

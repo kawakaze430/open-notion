@@ -36,6 +36,32 @@ class TestRedaction(unittest.TestCase):
         self.assertEqual(self.create(), payload)
         self.assertNotEqual(self.create("other")["delivery"]["event_id"], payload["delivery"]["event_id"])
 
+    def test_nested_encoded_field_names_and_compressed_ipv6(self) -> None:
+        fields = {
+            "p%2561ssword": "fixture-one",
+            "api&#95;k&#101;y": "fixture-two",
+            "ｔｏｋｅｎ": "fixture-three",
+            "%25252561pi_key": "fixture-four",
+            "phone": 2025550123,
+            "ip": "2001:db8::beef",
+            "address": "case%EF%BC%A0example.org",
+        }
+        for mode in ("redact", "pseudonymize"):
+            payload, _, _ = scrub_ingress_payload(
+                tenant_id="t",
+                actor_id="a",
+                signing_secret=self.secret,
+                idempotency_key="privacy",
+                source_stream="in",
+                records=[{"nested": [fields], "time": "12:34:56", "comment": "safe text"}],
+                mode=mode,
+            )
+            persisted = json.dumps(payload)
+            for private in fields.values():
+                self.assertNotIn(str(private), persisted)
+            self.assertIn("12:34:56", persisted)
+            self.assertIn("safe text", persisted)
+
     def test_replay_preserves_delivery_identity_and_ignores_duplicate_callbacks(self) -> None:
         payload = self.create()
         event_id = payload["cloudevent"]["id"]

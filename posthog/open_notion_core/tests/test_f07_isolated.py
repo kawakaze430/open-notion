@@ -174,7 +174,10 @@ def test_redaction_precedes_database_and_kafka() -> None:
 
 
 def test_dead_letter_replay_preserves_redaction_identity_and_usage() -> None:
-    row = write(new_client(key_for()), DATA, url=URL).json()["record"]
+    body = {"source_stream": "api", "records": [{"data": "a@example.org", "p%2561ssword": "private-fixture"}]}
+    row = write(new_client(key_for()), body, url=URL).json()["record"]
+    assert "private-fixture" not in json.dumps(row)
+    assert "private-fixture" not in json.dumps(OpenNotionIdempotencyRecord.objects.get().response_body)
     routes = {"default": "clean"}
     attempts: list[tuple[str, bytes]] = []
 
@@ -201,4 +204,6 @@ def test_dead_letter_replay_preserves_redaction_identity_and_usage() -> None:
     assert saved.payload_json["delivery"]["state"] == "acknowledged"
     assert len(set(attempts)) == 1
     assert b"a@example.org" not in attempts[0][1]
+    assert b"private-fixture" not in attempts[0][1]
+    assert "private-fixture" not in json.dumps(saved.payload_json)
     assert OpenNotionUsageLedger.objects.count() == 1
