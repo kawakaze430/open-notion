@@ -6,6 +6,7 @@ import re
 import json
 import time
 from collections.abc import Iterator
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
@@ -36,13 +37,19 @@ PLAN_ENTITLEMENTS: dict[str, dict[str, Any]] = {
 VALID_WINDOWS: frozenset[str] = frozenset({"tumbling", "sliding"})
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BillingPlan:
+    tier: str
+    period: str
+
+
 @lru_cache(maxsize=1024)
-def _plan_at_revision(tenant: str, now: int, _revision: tuple[int, str]) -> tuple[str, str] | None:
+def _plan_at_revision(tenant: str, now: int, _revision: tuple[int, str]) -> BillingPlan | None:
     receipt = active_receipt(tenant, now)
-    return (receipt.tier, receipt.source_id) if receipt else None
+    return BillingPlan(tier=receipt.tier, period=receipt.source_id) if receipt else None
 
 
-def billing_plan(tenant: str, now: int) -> tuple[str, str]:
+def billing_plan(tenant: str, now: int) -> BillingPlan:
     """Read under the same project lock as webhook writes. Usage totals are always read fresh."""
     # Receipts are append-only. A new invoice or cancellation changes the key on every worker,
     # even if it arrives in the same second. The timestamp covers scheduled starts and expiry.
@@ -51,7 +58,7 @@ def billing_plan(tenant: str, now: int) -> tuple[str, str]:
         plan = _plan_at_revision(tenant, now, latest)
         if plan:
             return plan
-    return "free", time.strftime("free-%Y-%m", time.gmtime(now))
+    return BillingPlan(tier="free", period=time.strftime("free-%Y-%m", time.gmtime(now)))
 
 
 def _windows(value: object) -> list[Row]:
@@ -144,23 +151,23 @@ class StripeUsageSelfServeBillingView(FeatureView):
         windows = _windows(data.get("usage_windows"))
         _lock_scope(self.feature, tenant)
         now = int(time.time())
-        tier, period = billing_plan(tenant, now)
-        if data.get("plan_tier", tier) != tier:
+        plan = billing_plan(tenant, now)
+        if data.get("plan_tier", plan.tier) != plan.tier:
             raise AuthGuardError(403, "plan_unavailable", "The requested plan is not active for this project.")
         # Soft deletes hide reports without refunding usage or freeing window IDs.
         accepted = OpenNotionF20BillingEntitlementState.objects.filter(tenant_id=tenant, payload_json__entitled=True)
         if accepted.filter(payload_json__window_ids__has_any_keys=[w["window_id"] for w in windows]).exists():
             raise AuthGuardError(409, "duplicate_usage", "This project has already recorded a usage window.")
-        previous = accepted.filter(domain_ref=period).aggregate(
+        previous = accepted.filter(domain_ref=plan.period).aggregate(
             units=Sum(Cast(KeyTextTransform("total_units", "payload_json"), BigIntegerField()))
         )["units"]
         result = evaluate_billing_entitlements(
             tenant_id=tenant,
-            plan_tier=tier,
+            plan_tier=plan.tier,
             seats_requested=data.get("seats_requested", 1),
             usage_windows=windows,
             window_type=data.get("window_type", "tumbling"),
-            period=period,
+            period=plan.period,
             prior_units=int(previous or 0),
             fallback_used=degraded,
         )
