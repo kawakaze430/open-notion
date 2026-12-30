@@ -97,7 +97,8 @@ async def application(
         return
     try:
         auth = keys[0].decode("ascii")
-        exchange = sync_to_async(_exchange)
+        # Each exchange owns its database work. Only bytes and tenant IDs cross the thread boundary.
+        exchange = sync_to_async(_exchange, thread_sensitive=False)
         tenant, _ = await exchange(auth, None, None)
         await send({"type": "websocket.accept"})
         while True:

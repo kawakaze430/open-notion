@@ -1,11 +1,14 @@
 """Exercise authenticated WebSocket events against the same ledger as the REST API."""
 
+import asyncio
+from threading import Barrier
 from typing import Any
 
 import pytest
 
 from asgiref.sync import async_to_sync
 
+from posthog.open_notion_core.features import f03_socket
 from posthog.open_notion_core.features.f03_frames import BinaryFrameType, decode_binary_frame, encode_binary_frame
 from posthog.open_notion_core.features.f03_socket import PATH, application
 from posthog.open_notion_core.models import OpenNotionApiKey, OpenNotionUsageLedger
@@ -64,3 +67,35 @@ def test_reconnect_recovers_committed_snapshot_and_rechecks_access(monkeypatch: 
     assert decode_binary_frame(sync["bytes"], tenant="17") == (BinaryFrameType.SNAPSHOT_SYNC, ack)
     OpenNotionApiKey.objects.filter(actor_id="alice").update(is_active=False)
     assert _session(auth, resume) == [{"type": "websocket.close", "code": 1008}]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_independent_sessions_do_not_share_a_single_exchange_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    credentials = [key_for(tenant=tenant) for tenant in ("17", "18")]
+    exchange = f03_socket._exchange
+    concurrent = Barrier(2, timeout=10)
+
+    def synchronize(auth: str, data: bytes | None, tenant: str | None) -> tuple[str, bytes]:
+        concurrent.wait()
+        return exchange(auth, data, tenant)
+
+    monkeypatch.setattr(f03_socket, "_exchange", synchronize)
+
+    async def connect(auth: str) -> None:
+        messages = iter([{"type": "websocket.connect"}, {"type": "websocket.disconnect"}])
+        replies: list[dict[str, Any]] = []
+
+        async def receive() -> dict[str, Any]:
+            return next(messages)
+
+        async def send(reply: dict[str, Any]) -> None:
+            replies.append(reply)
+
+        scope = {"type": "websocket", "path": PATH, "headers": [(b"authorization", auth.encode())]}
+        await application(scope, receive, send)
+        assert replies == [{"type": "websocket.accept"}]
+
+    async def connect_both() -> None:
+        await asyncio.gather(*(connect(auth) for auth in credentials))
+
+    async_to_sync(connect_both)()
