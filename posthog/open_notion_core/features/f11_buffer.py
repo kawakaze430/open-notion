@@ -8,7 +8,7 @@ from typing import Any
 from posthog.open_notion_core.feature_results import Result, Row
 
 EVENT_TYPE = "com.strataiq.r07.r07_telemetry_error_usage_metering_hook.v1"
-MAX_PENDING = 4096
+MAX_PENDING = 1000
 
 
 def _natural(value: Any, maximum: int = 2**63 - 1) -> int:

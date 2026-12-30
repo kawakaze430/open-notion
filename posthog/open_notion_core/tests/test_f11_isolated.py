@@ -202,3 +202,26 @@ def test_collector_crash_and_malformed_replies_preserve_pending_spans() -> None:
         assert publish.call_args == original
         assert export_pending("17") == 0
     assert OpenNotionUsageLedger.objects.count() == 1
+
+
+def test_tenant_buffer_refuses_critical_overflow_without_charging_and_recovers() -> None:
+    client = new_client(key_for())
+    window = {"service_name": "agent", "traces": [{"trace_id": str(i), "is_error": True} for i in range(1000)]}
+    accepted = write(client, window, "fill", URL)
+    assert accepted.status_code == 201
+    assert accepted.json()["record"]["payload_json"]["kept_count"] == 1000
+    assert write(client, DATA, "overflow", URL).status_code == 429
+    assert list(OpenNotionUsageLedger.objects.values_list("units_consumed", flat=True)) == [1000]
+    assert OpenNotionIdempotencyRecord.objects.count() == 1
+    assert write(new_client(key_for(tenant="18")), DATA, "overflow", URL).status_code == 201
+    with patch("posthog.open_notion_core.features.f11_telemetry_metering_hook.partner_post", return_value={}):
+        assert export_pending("17") == 1
+    recovered = write(client, DATA, "overflow", URL)
+    assert recovered.status_code == 201
+    assert write(client, DATA, "overflow", URL).json() == recovered.json()
+    units = (
+        OpenNotionUsageLedger.objects.filter(tenant_id="17")
+        .order_by("sequence")
+        .values_list("units_consumed", flat=True)
+    )
+    assert list(units) == [1000, 1]
