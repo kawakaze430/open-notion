@@ -12,6 +12,7 @@ from unittest.mock import patch
 from django.test import Client
 
 from posthog.open_notion_core.models import OpenNotionTenantMembership, OpenNotionUsageLedger
+from posthog.open_notion_core.tests.test_f07_isolated import pii_key as pii_key
 
 
 @patch.dict(os.environ, OPEN_NOTION_PII_KEY=secrets.token_urlsafe(48))

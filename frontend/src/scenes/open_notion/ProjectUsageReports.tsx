@@ -1,5 +1,6 @@
 import { useValues } from 'kea'
 
+import { OpenNotionF07ControlPlane } from './features/OpenNotionF07ControlPlane'
 import { OpenNotionF20ControlPlane } from './features/OpenNotionF20ControlPlane'
 import { OpenNotionControlPlaneShell } from './OpenNotionControlPlaneShell'
 import { usageViewsLogic } from './usageViewsLogic'
@@ -11,6 +12,7 @@ export function ProjectUsageReports({ projectId }: { projectId: number }): JSX.E
         <>
             <OpenNotionControlPlaneShell projectId={projectId} />
             {page && <OpenNotionF20ControlPlane projectId={projectId} />}
+            {page && <OpenNotionF07ControlPlane projectId={projectId} />}
         </>
     )
 }
