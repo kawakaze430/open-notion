@@ -3,6 +3,7 @@
 import re
 import math
 import unicodedata
+from collections.abc import Sequence
 from typing import Any, NamedTuple
 from urllib.parse import unquote
 
@@ -54,7 +55,7 @@ def sanitize(text: str) -> str:
     return cleaned
 
 
-def compute_pareto_frontier(candidates: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
+def compute_pareto_frontier(candidates: Sequence[object]) -> tuple[list[dict[str, Any]], list[str]]:
     """Identify true non-dominated Pareto-optimal models (min cost, min latency, max quality)."""
     normalized: list[dict[str, Any]] = []
     for idx, c in enumerate(candidates):

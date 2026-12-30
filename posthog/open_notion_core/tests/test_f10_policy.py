@@ -19,6 +19,14 @@ class TestRoutingPolicy(unittest.TestCase):
         self.assertEqual(fast[0].model, "fast")
         self.assertFalse(routes({"models": MODELS}, "test", 16, 0))
 
+    def test_malformed_catalog_entries_never_become_routes(self) -> None:
+        frontier, _ = compute_pareto_frontier([None, MODELS[0]])
+        self.assertEqual([model["model_id"] for model in frontier], ["eco"])
+        with self.assertRaisesRegex(ValueError, "at least one model"):
+            compute_pareto_frontier([None])
+        with self.assertRaisesRegex(ValueError, "Missing model identity"):
+            routes({"models": [None, MODELS[0]]}, "test", 16, 100)
+
     def test_dlp_for_primary_and_fallback(self) -> None:
         for private in ["test%2540example.org", "4532015112830366", "123-45-6789"]:
             self.assertEqual(sanitize(private), "[REDACTED]")
