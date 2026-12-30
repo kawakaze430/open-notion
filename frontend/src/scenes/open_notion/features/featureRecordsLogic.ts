@@ -4,6 +4,7 @@ export interface FeatureRecord {
     id: string
     version: number
     status: string
+    payload_json: Record<string, unknown>
 }
 
 export interface RecordPage {

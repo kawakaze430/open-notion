@@ -87,13 +87,21 @@ try {
     await page.getByText('No records in this project.').waitFor()
     await click('Create record')
     await click('Retry')
-    await click('Mark reviewed')
-    await page.getByText('reviewed', { exact: true }).waitFor()
+    await click('Approve tool')
+    await panel.getByText('reviewed', { exact: true }).waitFor()
     if (keys.length !== 2 || !keys[0] || keys[0] !== keys[1]) {
         throw new Error('Create retry lost its original key')
     }
     await page.reload()
-    await page.getByText('reviewed', { exact: true }).waitFor()
+    await panel.getByText('reviewed', { exact: true }).waitFor()
+    await click('Run approved tool')
+    await panel.getByText('search · executed', { exact: true }).first().waitFor()
+    if (await panel.getByRole('button', { name: 'Run approved tool' }).count()) {
+        throw new Error('A consumed grant remained executable')
+    }
+    await panel.getByRole('button', { name: 'Remove', exact: true }).first().click()
+    await click('Confirm removal')
+    await panel.getByRole('button', { name: 'Remove', exact: true }).nth(1).waitFor({ state: 'detached' })
     await click('Remove')
     await click('Confirm removal')
     await page.getByText('No records in this project.').waitFor()

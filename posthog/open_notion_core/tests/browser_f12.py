@@ -10,7 +10,9 @@ from django.test import Client
 from posthog.open_notion_core.models import OpenNotionTenantMembership, OpenNotionUsageLedger
 
 
-def test_f12_browser(live_server: Any, client: Client, django_user_model: Any, tmp_path: Path) -> None:
+def test_f12_browser(
+    live_server: Any, client: Client, django_user_model: Any, tmp_path: Path, partners: list[dict[str, Any]]
+) -> None:
     user = django_user_model.objects.create_user(username="operator")
     client.force_login(user)
     OpenNotionTenantMembership.objects.create(tenant_id="17", actor_id=str(user.pk), permissions=["r07:write"])
@@ -23,4 +25,5 @@ def test_f12_browser(live_server: Any, client: Client, django_user_model: Any, t
         timeout=180,
         check=True,
     )
-    assert OpenNotionUsageLedger.objects.count() == 3
+    assert [call["arguments"] for call in partners] == [{"query": "launch"}]
+    assert OpenNotionUsageLedger.objects.count() == 5
