@@ -20,6 +20,11 @@ class OpenNotionF07PiiScrubState(OpenNotionFeatureStateBase):
                 condition=models.Q(idempotency_key__isnull=False),
                 name="idx_on_f07_tenant_idem",
             ),
+            models.Index(
+                fields=["tenant_id", "created_at", "id"],
+                condition=models.Q(is_deleted=False, payload_json__delivery__state__in=["pending", "retry"]),
+                name="idx_on_f07_pending",
+            ),
             models.Index(fields=["tenant_id", "domain_ref"], name="idx_on_f07_tenant_domain_ref"),
             models.Index(fields=["tenant_id", "-risk_score", "-cost_usd_micros"], name="idx_on_f07_tenant_risk_cost"),
         ]

@@ -8,3 +8,6 @@ CREATE INDEX idx_on_f07_tenant_domain_ref
     ON open_notion_core_f07_state_f07 (tenant_id, domain_ref);
 CREATE INDEX idx_on_f07_tenant_risk_cost
     ON open_notion_core_f07_state_f07 (tenant_id, risk_score DESC, cost_usd_micros DESC);
+CREATE INDEX idx_on_f07_pending
+    ON open_notion_core_f07_state_f07 (tenant_id, created_at, id)
+    WHERE NOT is_deleted AND payload_json #> '{delivery,state}' IN ('"pending"'::jsonb, '"retry"'::jsonb);
