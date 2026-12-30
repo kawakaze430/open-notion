@@ -8,6 +8,7 @@ from collections.abc import Callable
 from typing import Any
 
 from django.db import transaction
+from django.utils import timezone
 
 from confluent_kafka import KafkaException, Producer
 
@@ -18,63 +19,104 @@ from posthog.open_notion_core.features.f07_delivery import transition_delivery
 Publisher = Callable[[str, str, bytes], bool]
 
 
+Event = tuple[str, str, bytes]
+PUBLISH_ERRORS = (OSError, BufferError, RuntimeError, KafkaException)
+
+
+class _KafkaPublisher:
+    def __init__(self, producer: Producer) -> None:
+        self.producer = producer
+
+    def __call__(self, topic: str, key: str, message: bytes) -> bool:
+        return key in self.send_batch([(topic, key, message)])
+
+    def send_batch(self, events: list[Event]) -> set[str]:
+        acknowledged: set[str] = set()
+        for topic, key, message in events:
+
+            def callback(error: Any, _: Any, event_id: str = key) -> None:
+                if error is None:
+                    acknowledged.add(event_id)
+
+            try:
+                self.producer.produce(topic, key=key.encode(), value=message, on_delivery=callback)
+            except PUBLISH_ERRORS:
+                continue
+        try:
+            self.producer.flush(1.0)
+        except PUBLISH_ERRORS:
+            # Each callback is authoritative. Unconfirmed events retain their IDs for retry.
+            return acknowledged.copy()
+        return acknowledged.copy()
+
+
 def kafka_publisher(producer: Producer) -> Publisher:
-    def publish(topic: str, key: str, message: bytes) -> bool:
-        acknowledgments: list[bool] = []
-
-        def callback(error: Any, _: Any) -> None:
-            acknowledgments.append(error is None)
-
-        producer.produce(topic, key=key.encode(), value=message, on_delivery=callback)
-        producer.flush(5)
-        return acknowledgments == [True]
-
-    return publish
+    return _KafkaPublisher(producer)
 
 
-def _store(row: OpenNotionF07PiiScrubState, payload: dict[str, Any]) -> None:
+def _send(publish: Publisher, events: list[Event]) -> set[str]:
+    if isinstance(publish, _KafkaPublisher):
+        return publish.send_batch(events)
+    sent = set()
+    for topic, key, data in events:
+        try:
+            if publish(topic, key, data):
+                sent.add(key)
+        except PUBLISH_ERRORS:
+            continue
+    return sent
+
+
+def _update(row: OpenNotionF07PiiScrubState, payload: dict[str, Any]) -> None:
     row.payload_json = payload
     row.version += 1
     row.audit_checksum = sha256_hex(json.dumps([row.tenant_id, row.version, payload], sort_keys=True))
-    row.save(update_fields=["payload_json", "version", "audit_checksum", "updated_at"])
+    row.updated_at = timezone.now()
 
 
+@transaction.atomic
 def dispatch_due(tenant: str, routes: dict[str, str], publish: Publisher, *, limit: int = 20) -> int:
-    """Lock each claim independently. Consumers can deduplicate an uncertain send by the event ID."""
+    """Claim a bounded batch, validate all envelopes, then persist individual acknowledgements."""
     if not 1 <= limit <= 100:
         raise ValueError("Invalid dispatch limit.")
     now = int(time.time() * 1000)
-    candidates = OpenNotionF07PiiScrubState.objects.filter(
-        tenant_id=tenant,
-        is_deleted=False,
-        payload_json__delivery__state__in=["pending", "retry"],
-        payload_json__delivery__due_ms__lte=now,
+    rows = list(
+        OpenNotionF07PiiScrubState.objects.select_for_update(skip_locked=True)
+        .filter(
+            tenant_id=tenant,
+            is_deleted=False,
+            payload_json__delivery__state__in=["pending", "retry"],
+            payload_json__delivery__due_ms__lte=now,
+        )
+        .order_by("created_at", "id")[:limit]
     )
-    ids = list(candidates.order_by("created_at", "id").values_list("id", flat=True)[:limit])
-    processed = 0
-    for record_id in ids:
-        with transaction.atomic():
-            row = candidates.select_for_update(skip_locked=True).filter(pk=record_id).first()
-            if row is None:
-                continue
-            payload = row.payload_json
-            delivery = payload["delivery"]
-            event = payload["cloudevent"]
-            topic = routes.get(payload["downstream_target"])
-            data = json.dumps(event, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
-            # Only the signed, scrubbed event is eligible for dispatch, even on retries.
-            if delivery["event_id"] != event["id"] or event["data"]["records"] != payload["scrubbed_records"]:
-                raise ValueError("Delivery identity mismatch.")
-            try:
-                sent = bool(topic) and publish(str(topic), event["id"], data)
-            except (OSError, BufferError, RuntimeError, KafkaException):
-                sent = False
-            updated = transition_delivery(
-                payload, event_id=event["id"], attempt=delivery["attempt"], action="ack" if sent else "fail", now_ms=now
+    if not rows:
+        return 0
+    events: list[Event] = []
+    for row in rows:
+        payload = row.payload_json
+        event = payload["cloudevent"]
+        if payload["delivery"]["event_id"] != event["id"] or event["data"]["records"] != payload["scrubbed_records"]:
+            raise ValueError("Delivery identity mismatch.")
+        topic = routes.get(payload["downstream_target"])
+        if topic:
+            events.append(
+                (topic, event["id"], json.dumps(event, sort_keys=True, separators=(",", ":"), allow_nan=False).encode())
             )
-            _store(row, updated)
-            processed += 1
-    return processed
+    sent = _send(publish, events) if events else set()
+    completed = int(time.time() * 1000)
+    for row in rows:
+        delivery = row.payload_json["delivery"]
+        updated = transition_delivery(
+            row.payload_json,
+            event_id=delivery["event_id"],
+            attempt=delivery["attempt"],
+            action="ack" if delivery["event_id"] in sent else "fail",
+            now_ms=completed,
+        )
+        _update(row, updated)
+    OpenNotionF07PiiScrubState.objects.bulk_update(rows, ["payload_json", "version", "audit_checksum", "updated_at"])
+    return len(rows)
 
 
 @transaction.atomic
@@ -95,5 +137,6 @@ def replay_dead_letter(tenant: str, record_id: str, *, event_id: str, expected_v
     )
     if row.payload_json is payload:
         return False
-    _store(row, payload)
+    _update(row, payload)
+    row.save(update_fields=["payload_json", "version", "audit_checksum", "updated_at"])
     return True

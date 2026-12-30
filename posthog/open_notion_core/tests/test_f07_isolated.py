@@ -10,7 +10,7 @@ from threading import Barrier
 from typing import Any
 
 import pytest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from django.db import connections
 from django.http import StreamingHttpResponse
@@ -18,7 +18,7 @@ from django.http import StreamingHttpResponse
 from rest_framework.test import APIClient
 
 from posthog.open_notion_core.feature_models.f07_models import OpenNotionF07PiiScrubState
-from posthog.open_notion_core.features.f07_dispatch import dispatch_due, replay_dead_letter
+from posthog.open_notion_core.features.f07_dispatch import dispatch_due, kafka_publisher, replay_dead_letter
 from posthog.open_notion_core.models import OpenNotionApiKey, OpenNotionIdempotencyRecord, OpenNotionUsageLedger
 from posthog.open_notion_core.tests.test_usage_views import key_for, new_client, write
 
@@ -207,3 +207,32 @@ def test_dead_letter_replay_preserves_redaction_identity_and_usage() -> None:
     assert b"private-fixture" not in attempts[0][1]
     assert "private-fixture" not in json.dumps(saved.payload_json)
     assert OpenNotionUsageLedger.objects.count() == 1
+
+
+def test_kafka_batch_updates_only_confirmed_events() -> None:
+    client = new_client(key_for())
+    for index in range(3):
+        assert write(client, DATA, key=f"batch-{index}", url=URL).status_code == 201
+    producer = MagicMock()
+    callbacks: dict[bytes, Any] = {}
+
+    def enqueue(topic: str, *, key: bytes, value: bytes, on_delivery: Any) -> None:
+        assert b"a@example.org" not in value
+        if len(callbacks) == 2:
+            raise BufferError
+        callbacks[key] = on_delivery
+
+    def flush(timeout: float) -> int:
+        first, second = callbacks.values()
+        second(None, None)
+        first(RuntimeError("delivery failed"), None)
+        return 0
+
+    producer.produce.side_effect = enqueue
+    producer.flush.side_effect = flush
+    assert dispatch_due("17", {"default": "clean"}, kafka_publisher(producer)) == 3
+    producer.flush.assert_called_once()
+    states = [r.payload_json["delivery"] for r in OpenNotionF07PiiScrubState.objects.order_by("created_at", "id")]
+    assert [s["state"] for s in states] == ["retry", "acknowledged", "retry"]
+    assert states[1]["event_id"].encode() == list(callbacks)[1]
+    assert OpenNotionUsageLedger.objects.count() == 3
