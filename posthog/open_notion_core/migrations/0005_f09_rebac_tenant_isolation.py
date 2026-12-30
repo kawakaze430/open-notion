@@ -19,7 +19,7 @@ INDEXES = [
 
 
 class Migration(migrations.Migration):
-    dependencies = [("open_notion_core", "0002_immutable_ledger")]
+    dependencies = [("open_notion_core", "0004_f20_stripe_receipt")]
 
     operations = [
         migrations.CreateModel(

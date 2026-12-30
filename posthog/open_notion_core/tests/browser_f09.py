@@ -8,6 +8,7 @@ from typing import Any
 from django.test import Client
 
 from posthog.open_notion_core.models import OpenNotionTenantMembership, OpenNotionUsageLedger
+from posthog.open_notion_core.tests.test_f09_isolated import r22 as r22
 
 
 def test_f09_browser(live_server: Any, client: Client, django_user_model: Any, tmp_path: Path) -> None:
