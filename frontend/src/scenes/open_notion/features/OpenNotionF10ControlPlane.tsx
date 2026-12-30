@@ -7,11 +7,6 @@ const example = `{
 
 export function OpenNotionF10ControlPlane(props: { projectId?: number; apiKey?: string }): JSX.Element {
     return (
-        <FeatureRecords
-            {...props}
-            endpoint="/api/v2/open_notion/f10/ai-router/"
-            title="AI routing"
-            example={example}
-        />
+        <FeatureRecords {...props} endpoint="/api/v2/open_notion/f10/ai-router/" title="AI routing" example={example} />
     )
 }
