@@ -1,26 +1,13 @@
-"""Feature R07-F09 — R22 Authzed ReBAC & Tenant Isolation (OWN-19).
-
-4-Layer Production Implementation:
-- Layer 1: Live Django ORM persistence via Batch1Repository(OpenNotionF09RebacIncidentState)
-  (`open_notion_reliability_outbox_f09`) written atomically with each decision and replayed via
-  `POST ?action=replay_outbox` or `{"operation": "replay_outbox"}`.
-- Layer 2: Full OWN-19 (`contracts.auth.rebac.grpc.v1`) operations:
-  `check_permission` (Zanzibar BFS + rewrite rules: `union`, `intersection`, `exclusion`,
-  `arrow` `parent->viewer`, visited-set cycle guard max depth 16, strict tenant boundary),
-  `expand_permission_tree` (deterministic authorization tree), `lookup_resources`
-  (all tenant-scoped resources reachable by subject for relation), plus CloudEvents 1.0,
-  SSE progress stream, and sliding-window circuit-breaker fallback.
-- Layer 3: Centralized fail-closed auth_guard, per-tenant adaptive token-bucket rate limiter,
-  Idempotency-Key deduplication, optimistic locking (409), immutable usage ledger,
-  Cache-Control: no-store.
-"""
+"""Evaluate tenant-scoped relationship tuples and identify card number candidates."""
 
 from __future__ import annotations
 
 import json
 from collections import deque
-from typing import Any
+from collections.abc import Callable, Sequence
+from typing import Any, TypeGuard
 
+from posthog.dataclasses import frozen
 from posthog.open_notion_core.auth_guard import sha256_hex
 
 EVENT_TYPE = "com.strataiq.r07.r22_authzed_rebac_tenant_isolation.v1"
@@ -32,28 +19,38 @@ VALID_OPERATIONS: frozenset[str] = frozenset(
 )
 
 
+@frozen
+class RelationEdge:
+    relation: str
+    subject: str
+
+
 def _belongs_to_tenant(entity: str, tenant_id: str) -> bool:
-    if ":" not in entity:
-        return True
+    if ":" not in entity or not tenant_id:
+        return False
     prefix = entity.split(":", 1)[0]
     return prefix == tenant_id
 
 
-def _build_adj(tuples: list[dict[str, Any]]) -> dict[str, list[tuple[str, str]]]:
-    adj: dict[str, list[tuple[str, str]]] = {}
+def _valid_edge_field(value: object) -> TypeGuard[str]:
+    return isinstance(value, str) and bool(value) and value == value.strip()
+
+
+def _build_adj(tuples: Sequence[object]) -> dict[str, list[RelationEdge]] | None:
+    """Reject the entire graph if a malformed edge could hide a denial."""
+    adj: dict[str, list[RelationEdge]] = {}
     for t in tuples:
         if not isinstance(t, dict):
-            continue
-        obj = str(t.get("object") or "").strip()
-        rel = str(t.get("relation") or "").strip()
-        subj = str(t.get("subject") or "").strip()
-        if obj and rel and subj:
-            adj.setdefault(obj, []).append((rel, subj))
+            return None
+        obj, rel, subj = t.get("object"), t.get("relation"), t.get("subject")
+        if not (_valid_edge_field(obj) and _valid_edge_field(rel) and _valid_edge_field(subj)):
+            return None
+        adj.setdefault(obj, []).append(RelationEdge(relation=rel, subject=subj))
     return adj
 
 
 def _direct_bfs_check(
-    adj: dict[str, list[tuple[str, str]]],
+    adj: dict[str, list[RelationEdge]],
     *,
     subject: str,
     relation: str,
@@ -65,8 +62,9 @@ def _direct_bfs_check(
         curr, path, depth = queue.popleft()
         if depth >= MAX_TRAVERSAL_DEPTH:
             continue
-        for edge_rel, next_subj in adj.get(curr, []):
-            if depth == 0 and edge_rel != relation:
+        for edge in adj.get(curr, []):
+            edge_rel, next_subj = edge.relation, edge.subject
+            if edge_rel != relation:
                 continue
             next_path = [*path, f"--{edge_rel}-->{next_subj}"]
             if next_subj == subject:
@@ -79,7 +77,7 @@ def _direct_bfs_check(
 
 
 def _check_with_rewrites(
-    adj: dict[str, list[tuple[str, str]]],
+    adj: dict[str, list[RelationEdge]],
     rewrites: dict[str, Any],
     *,
     subject: str,
@@ -91,75 +89,73 @@ def _check_with_rewrites(
     if depth >= MAX_TRAVERSAL_DEPTH:
         return False, []
 
-    direct_ok, direct_path = _direct_bfs_check(adj, subject=subject, relation=relation, resource=resource)
-    if direct_ok:
-        return True, direct_path
-
-    rule = rewrites.get(relation)
+    if relation not in rewrites:
+        return _direct_bfs_check(adj, subject=subject, relation=relation, resource=resource)
+    rule = rewrites[relation]
     if not isinstance(rule, dict):
         return False, []
 
-    rule_type = str(rule.get("type") or "").strip().lower()
-    if rule_type == "union":
-        for child_rel in rule.get("relations", []):
-            ok, path = _check_with_rewrites(
-                adj, rewrites, subject=subject, relation=str(child_rel), resource=resource, depth=depth + 1
-            )
-            if ok:
-                return True, [f"union({relation}->{child_rel})", *path]
-        return False, []
+    def resolve(child: str, target: str = resource) -> tuple[bool, list[str]]:
+        return _check_with_rewrites(adj, rewrites, subject=subject, relation=child, resource=target, depth=depth + 1)
 
-    if rule_type == "intersection":
-        rels = [str(r) for r in rule.get("relations", []) if str(r).strip()]
-        if not rels:
-            return False, []
-        combined_path: list[str] = [f"intersection({relation})"]
-        for child_rel in rels:
-            ok, path = _check_with_rewrites(
-                adj, rewrites, subject=subject, relation=child_rel, resource=resource, depth=depth + 1
-            )
-            if not ok:
-                return False, []
-            combined_path.extend(path)
-        return True, combined_path
-
+    rule_type = rule.get("type")
+    if rule_type in ("union", "intersection"):
+        return _combine_relations(rule, relation, resolve)
     if rule_type == "exclusion":
-        base_rel = str(rule.get("base") or "").strip()
-        exclude_rel = str(rule.get("exclude") or "").strip()
-        if not base_rel or not exclude_rel:
+        base = rule.get("base")
+        exclude = rule.get("exclude")
+        if not _valid_relation(base) or not _valid_relation(exclude):
             return False, []
-        base_ok, base_path = _check_with_rewrites(
-            adj, rewrites, subject=subject, relation=base_rel, resource=resource, depth=depth + 1
-        )
-        if not base_ok:
-            return False, []
-        excl_ok, _ = _check_with_rewrites(
-            adj, rewrites, subject=subject, relation=exclude_rel, resource=resource, depth=depth + 1
-        )
-        if excl_ok:
-            return False, []
-        return True, [f"exclusion({base_rel}-{exclude_rel})", *base_path]
-
+        allowed, path = resolve(str(base))
+        if allowed and not resolve(str(exclude))[0]:
+            return True, [f"exclusion({base}-{exclude})", *path]
     if rule_type == "arrow":
-        # e.g. {"type": "arrow", "tupleset": "parent", "computed": "viewer"}
-        tupleset = str(rule.get("tupleset") or "").strip()
-        computed = str(rule.get("computed") or "").strip()
-        if not tupleset or not computed:
-            return False, []
-        for edge_rel, parent_obj in adj.get(resource, []):
-            if edge_rel == tupleset:
-                ok, path = _check_with_rewrites(
-                    adj, rewrites, subject=subject, relation=computed, resource=parent_obj, depth=depth + 1
-                )
-                if ok:
-                    return True, [f"arrow({resource}--{tupleset}-->{parent_obj}#{computed})", *path]
-        return False, []
+        return _resolve_arrow(rule, adj.get(resource, []), resource, resolve)
+    return False, []
 
+
+def _valid_relation(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _combine_relations(
+    rule: dict[str, Any], relation: str, resolve: Callable[[str], tuple[bool, list[str]]]
+) -> tuple[bool, list[str]]:
+    children = rule.get("relations")
+    if not isinstance(children, list) or not children or not all(_valid_relation(child) for child in children):
+        return False, []
+    union = rule["type"] == "union"
+    combined = [f"intersection({relation})"]
+    for child in children:
+        allowed, path = resolve(child)
+        if union and allowed:
+            return True, [f"union({relation}->{child})", *path]
+        if not union and not allowed:
+            return False, []
+        combined.extend(path)
+    return (False, []) if union else (True, combined)
+
+
+def _resolve_arrow(
+    rule: dict[str, Any],
+    edges: list[RelationEdge],
+    resource: str,
+    resolve: Callable[[str, str], tuple[bool, list[str]]],
+) -> tuple[bool, list[str]]:
+    tupleset = rule.get("tupleset")
+    computed = rule.get("computed")
+    if not _valid_relation(tupleset) or not _valid_relation(computed):
+        return False, []
+    for edge in edges:
+        if edge.relation == tupleset:
+            allowed, path = resolve(str(computed), edge.subject)
+            if allowed:
+                return True, [f"arrow({resource}--{tupleset}-->{edge.subject}#{computed})", *path]
     return False, []
 
 
 def expand_permission_tree(
-    adj: dict[str, list[tuple[str, str]]],
+    adj: dict[str, list[RelationEdge]],
     *,
     resource: str,
     relation: str,
@@ -174,8 +170,9 @@ def expand_permission_tree(
     seen.add(node_key)
     direct_subjects: list[str] = []
     children: list[dict[str, Any]] = []
-    for edge_rel, next_subj in adj.get(resource, []):
-        if depth == 0 and edge_rel != relation:
+    for edge in adj.get(resource, []):
+        edge_rel, next_subj = edge.relation, edge.subject
+        if edge_rel != relation:
             continue
         direct_subjects.append(next_subj)
         if next_subj in adj:
@@ -196,7 +193,7 @@ def evaluate_rebac_graph(
     subject: str,
     relation: str,
     resource: str,
-    tuples: list[dict[str, Any]],
+    tuples: Sequence[object],
     operation: str = "check_permission",
     rewrites: dict[str, Any] | None = None,
     fallback_used: bool = False,
@@ -215,7 +212,7 @@ def evaluate_rebac_graph(
         )
     )
 
-    adj = _build_adj(tuples) if not cross_tenant_violation else {}
+    adj = _build_adj(tuples) if not cross_tenant_violation else None
     rewrite_map = rewrites if isinstance(rewrites, dict) else {}
 
     allowed = False
@@ -223,7 +220,7 @@ def evaluate_rebac_graph(
     permission_tree: dict[str, Any] | None = None
     accessible_resources: list[str] = []
 
-    if not cross_tenant_violation:
+    if adj is not None:
         if operation == "check_permission":
             allowed, resolution_path = _check_with_rewrites(
                 adj, rewrite_map, subject=subject, relation=relation, resource=resource
@@ -277,7 +274,9 @@ def evaluate_rebac_graph(
 
 def is_valid_luhn(candidate: str) -> bool:
     """Validate payment card numbers with the Luhn mod-10 checksum to prevent false positives."""
-    digits = [int(ch) for ch in candidate if ch.isdigit()]
+    if any(ch not in "0123456789- " for ch in candidate):
+        return False
+    digits = [int(ch) for ch in candidate if ch.isdecimal()]
     if len(digits) < 13 or len(digits) > 19:
         return False
     checksum = 0

@@ -32,6 +32,7 @@ export const appScenes: Record<Scene | string, () => any> = {
     [Scene.DataPipelinesNew]: () => import('./data-pipelines/DataPipelinesNewScene'),
     [Scene.DeadLetterQueue]: () => import('./instance/DeadLetterQueue/DeadLetterQueue'),
     [Scene.Destinations]: () => import('./data-pipelines/DestinationsScene'),
+    [Scene.OpenNotionControlPlane]: () => import('./open_notion'),
     [Scene.DebugHog]: () => import('./debug/hog/HogRepl'),
     [Scene.Terminal]: () => import('./terminal/TerminalScene'),
     [Scene.ProjectFiles]: () => import('./project-files/ProjectFilesScene'),

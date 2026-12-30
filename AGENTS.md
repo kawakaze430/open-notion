@@ -259,6 +259,7 @@ ALWAYS invoke the matching skill **first** — do not skip it, and do not attemp
 - `/migrating-llm-gateway-callers` — adding an LLM gateway caller or migrating an existing caller from `services/llm-gateway` to `PostHog/ai-gateway`, including shared client and gateway setting changes made for that migration
 
 ## open-notion 100% 4-Layer Production Verification Gate
+
 - Read `docs/engineering/verification.md`, `docs/engineering/controls.md`, and `docs/engineering/incidents.md` before modifying `posthog/open_notion_core/` or `frontend/src/scenes/open_notion/`.
 - Every PR MUST pass `scripts/ci/verify-pr-evidence.mjs --test-report <report.json>` with 0 failed and 0 skipped tests.
 - Always reference `Part of #2` or `Part of #3` (never `Closes #2` or `Fixes #2`).

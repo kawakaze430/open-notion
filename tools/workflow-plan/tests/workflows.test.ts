@@ -512,7 +512,7 @@ const EXPECTATIONS: Expectation[] = [
     agentEgress(
         {
             name: 'foreign repository',
-            github: { ...push(), repository_owner: 'octocat' },
+            github: { ...push(), repository: 'octocat/posthog', repository_owner: 'octocat' },
             vars: { CD_DEPLOY_ENABLED: 'true' },
         },
         { skipped: ['publish'] }
@@ -562,6 +562,11 @@ const E2E_DISPATCH: Scenario = {
 
 const mirrorPullRequest = (): Scenario['github'] =>
     JSON.parse(JSON.stringify(pullRequest()).replaceAll('PostHog/posthog', 'PostHog/example'))
+
+const pathsFilterApp = {
+    vars: { GH_APP_POSTHOG_PATHS_FILTER_APP_ID: '1234' },
+    availableSecrets: ['GH_APP_POSTHOG_PATHS_FILTER_PRIVATE_KEY'],
+}
 
 const pathsFilterJobs = workflowFiles.flatMap((file) =>
     Object.entries(workflow(file).jobs).flatMap(([job, definition]) =>
@@ -655,21 +660,41 @@ const STEP_EXPECTATIONS: StepExpectation[] = [
             file,
             job,
             step: 'app-token',
-            scenario: { name: 'canonical PR token', github: pullRequest() },
+            scenario: { name: 'canonical PR token', github: pullRequest(), ...pathsFilterApp },
             runs: true,
         },
         {
             file,
             job,
             step: 'app-token',
-            scenario: { name: 'mirror PR token', github: mirrorPullRequest() },
+            scenario: { name: 'mirror PR token', github: mirrorPullRequest(), ...pathsFilterApp },
             runs: false,
         },
         {
             file,
             job,
             step: 'app-token',
-            scenario: { name: 'fork PR token', github: pullRequest({ fork: true }) },
+            scenario: { name: 'fork PR token', github: pullRequest({ fork: true }), ...pathsFilterApp },
+            runs: false,
+        },
+    ]),
+    ...['desktop-build.yml', 'desktop-quality.yml', 'desktop-typecheck.yml', 'mobile-ci.yml'].flatMap((file) => [
+        {
+            file,
+            job: 'changes',
+            step: 'app-token',
+            scenario: { name: 'missing app key', github: pullRequest(), vars: pathsFilterApp.vars },
+            runs: false,
+        },
+        {
+            file,
+            job: 'changes',
+            step: 'app-token',
+            scenario: {
+                name: 'missing app ID',
+                github: pullRequest(),
+                availableSecrets: pathsFilterApp.availableSecrets,
+            },
             runs: false,
         },
     ]),
@@ -1189,6 +1214,7 @@ describe('CI workflow run plans', () => {
         const plan = planWorkflow(workflow('mobile-ci.yml'), {
             name,
             github,
+            ...pathsFilterApp,
             steps: { changes: { filter: pathsFilter({ mobile, api_types: apiTypes }) } },
         })
         const validationSteps = [
@@ -1383,6 +1409,23 @@ describe('CI workflow run plans', () => {
     ])('bot comment resolver on $name runs=$runs', ({ name, github, runs }) => {
         const plan = planWorkflow(workflow('pr-resolve-outdated-bot-comments.yml'), { name, github })
         expect(runningJobs(plan).includes('resolve-outdated')).toBe(runs)
+    })
+
+    it.each([
+        ['desktop-ci.yml', 'changes', 'depot-ubuntu-24.04'],
+        ['desktop-ci.yml', 'backend-coupling', 'depot-ubuntu-24.04'],
+        ['desktop-ci.yml', 'tests-pass', 'depot-ubuntu-24.04'],
+        ['desktop-test.yml', 'changes', 'depot-ubuntu-24.04'],
+        ['desktop-test.yml', 'unit-test', 'depot-ubuntu-24.04-4'],
+        ['desktop-test.yml', 'electron-test', 'depot-ubuntu-24.04-4'],
+        ['desktop-test.yml', 'e2e', 'depot-ubuntu-24.04-4'],
+        ['desktop-test.yml', 'desktop-tests-pass', 'depot-ubuntu-24.04'],
+        ['ci-duplication.yml', 'duplication', 'depot-ubuntu-24.04'],
+    ])('%s %s reserves Depot runners for the upstream repository', (file, job, upstreamRunner) => {
+        const runner = workflow(file).jobs[job]!['runs-on']
+        const functions = planFunctions({ dependenciesSucceeded: true, dependenciesFailed: false, cancelled: false })
+        expect(evaluateValue(runner, { github: pullRequest() }, functions)).toBe(upstreamRunner)
+        expect(evaluateValue(runner, { github: mirrorPullRequest() }, functions)).toBe('ubuntu-24.04')
     })
 
     it.each(pathsFilterJobs)('$file $job can read changed files without the App token', ({ file, job }) => {
