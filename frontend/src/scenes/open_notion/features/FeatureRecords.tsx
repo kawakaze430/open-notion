@@ -3,9 +3,22 @@ import { useState } from 'react'
 
 import { LemonBanner, LemonButton, LemonTable, LemonTextArea } from '@posthog/lemon-ui'
 
-import { FeatureProps, FeatureRecord, featureRecordsLogic } from './featureRecordsLogic'
+import { FeatureProps, FeatureRecord, featureRecordsLogic, Mutation } from './featureRecordsLogic'
 
-export function FeatureRecords(props: FeatureProps & { title: string; example: string }): JSX.Element {
+export interface RecordActions {
+    record: FeatureRecord
+    save: (mutation: Mutation) => void
+    create: (fields?: Record<string, unknown>) => void
+    locked: string | null
+}
+
+export function FeatureRecords(
+    props: FeatureProps & {
+        title: string
+        example: string
+        renderActions?: (actions: RecordActions) => JSX.Element | null
+    }
+): JSX.Element {
     const logic = featureRecordsLogic(props)
     const { page, loading, pending, error } = useValues(logic)
     const { load, save } = useActions(logic)
@@ -14,7 +27,7 @@ export function FeatureRecords(props: FeatureProps & { title: string; example: s
     const [confirming, setConfirming] = useState<string | null>(null)
     const locked = loading ? 'Request in progress' : pending ? 'Retry or reload the last request first' : null
 
-    function create(): void {
+    function create(fields?: Record<string, unknown>): void {
         try {
             const data = JSON.parse(source)
             if (!data || Array.isArray(data) || typeof data !== 'object') {
@@ -22,7 +35,7 @@ export function FeatureRecords(props: FeatureProps & { title: string; example: s
                 return
             }
             setInvalid(false)
-            save({ method: 'POST', data, key: crypto.randomUUID() })
+            save({ method: 'POST', data: { ...data, ...fields }, key: crypto.randomUUID() })
         } catch {
             setInvalid(true)
         }
@@ -62,7 +75,7 @@ export function FeatureRecords(props: FeatureProps & { title: string; example: s
                         }}
                     />
                     {invalid && <LemonBanner type="error">Enter a JSON object.</LemonBanner>}
-                    <LemonButton type="primary" disabledReason={locked} onClick={create}>
+                    <LemonButton type="primary" disabledReason={locked} onClick={() => create()}>
                         Create record
                     </LemonButton>
                 </>
@@ -81,7 +94,8 @@ export function FeatureRecords(props: FeatureProps & { title: string; example: s
                             title: 'Actions',
                             render: (_, record) =>
                                 page?.can_write && (
-                                    <div className="flex gap-1">
+                                    <div className="flex flex-wrap gap-1">
+                                        {props.renderActions?.({ record, save, create, locked })}
                                         <LemonButton disabledReason={locked} onClick={() => change(record, false)}>
                                             {record.status === 'reviewed' ? 'Archive' : 'Mark reviewed'}
                                         </LemonButton>
